@@ -34,6 +34,30 @@ FRAMES_DIR = HERE / "frames"
 ACCEPTED_USER_AGENTS = {"OI.Share v2", "OlympusCameraKit"}
 FPS = 20
 
+
+# --file-mb and --rate (download speed tests): files served off the card padded to this many MB,
+# and sent no faster than this many MB/s. 0 leaves them as they are.
+FILE_MB = 0
+RATE_MBPS = 0.0
+_padded = {}
+
+
+def padded(path, data):
+    """The file grown to FILE_MB: a JPEG with comment segments after its start marker (still a
+    valid JPEG that Photos accepts), anything else with random bytes on the end."""
+    if path not in _padded:
+        extra = max(0, FILE_MB * 1_000_000 - len(data))
+        if data[:2] == b"\xff\xd8":
+            segments, block = [], 65_533
+            while extra > 4:
+                n = min(block, extra - 4)
+                segments.append(b"\xff\xfe" + struct.pack(">H", n + 2) + bytes(n))
+                extra -= n + 4
+            _padded[path] = data[:2] + b"".join(segments) + data[2:]
+        else:
+            _padded[path] = data + random.Random(path).randbytes(extra)
+    return _padded[path]
+
 SHUTTER = ['livecomp', 'livetime', 'livebulb', '60"', '50"', '40"', '30"', '25"', '20"', '15"', '13"', '10"', '8"', '6"', '5"', '4"',
            '3.2"', '2.5"', '2"', '1.6"', '1.3"', '1"', '1.3', '1.6', '2', '2.5', '3', '4', '5', '6',
            '8', '10', '13', '15', '20', '25', '30', '40', '50', '60', '80', '100', '125', '160',
@@ -513,8 +537,24 @@ class Handler(QuietHandler):
 
     def file(self, path):
         data = self.find_image(path)
+        if not data:
+            return self.reply(404)
         ctype = "application/octet-stream" if path.upper().endswith(".ORF") else "image/jpeg"
-        self.reply(200, data, ctype) if data else self.reply(404)
+        if FILE_MB:
+            data = padded(path, data)
+        if not RATE_MBPS:
+            return self.reply(200, data, ctype)
+        # --rate: trickle the file out at a camera's Wi-Fi speed instead of localhost speed.
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        chunk, start = 64 * 1024, time.monotonic()
+        for i in range(0, len(data), chunk):
+            self.wfile.write(data[i:i + chunk])
+            delay = start + (i + chunk) / (RATE_MBPS * 1_000_000) - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
 
     def cmd_set_utctimediff(self, q, body):
         if self.cam.mode != "play":
@@ -535,7 +575,13 @@ def main():
     ap.add_argument("--busy", type=float, default=0,
                     help="seconds after each shot during which settings are refused with 520, like a real body "
                          "that is still writing the file (default 0)")
+    ap.add_argument("--file-mb", type=int, default=0,
+                    help="serve every photo and RAW downloaded off the card padded to this many MB (default: as is)")
+    ap.add_argument("--rate", type=float, default=0,
+                    help="send files no faster than this many MB/s, like a camera's Wi-Fi (default: no limit)")
     args = ap.parse_args()
+    global FILE_MB, RATE_MBPS
+    FILE_MB, RATE_MBPS = args.file_mb, args.rate
     cam = MockCamera(load_frames())
     Handler.cam, Handler.model, Handler.busy = cam, args.model, args.busy
     threading.Thread(target=live_view_loop, args=(cam,), daemon=True).start()

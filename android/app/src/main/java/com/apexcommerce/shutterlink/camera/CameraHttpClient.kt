@@ -233,8 +233,11 @@ class CameraHttpClient(
             throw e
         }
         val ms = System.currentTimeMillis() - started
-        debugLog("$method $address → $status ($ms ms, ${data.size} bytes) ${if (data.size < 4000) summarize(data, type) else ""}")
-        if (log || status !in allowedStatus) onLog(LogEntry(started, method, path, status, ms, summarize(data, type)))
+        // Files over 1 MB also note the transfer speed, so a slow download shows up in a problem report.
+        val speed = if (data.size > 1_000_000 && ms > 0)
+            " · %.1f MB/s".format(java.util.Locale.US, data.size / 1_000_000.0 / (ms / 1000.0)) else ""
+        debugLog("$method $address → $status ($ms ms, ${data.size} bytes$speed) ${if (data.size < 4000) summarize(data, type) else ""}")
+        if (log || status !in allowedStatus) onLog(LogEntry(started, method, path, status, ms, summarize(data, type) + speed))
         if (status !in allowedStatus) throw CameraHttpException(status, path, String(data.copyOf(minOf(600, data.size))))
         return data
     }

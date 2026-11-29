@@ -229,10 +229,14 @@ final class CameraHTTPClient: @unchecked Sendable {
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        debugLog("\(method) \(url.absoluteString) → \(status) (\(Self.ms(since: started)) ms, \(data.count) bytes) \(data.count < 4000 ? Self.summarize(data, response) : "")")
+        let millis = Self.ms(since: started)
+        // Files over 1 MB also note the transfer speed, so a slow download shows up in a problem report.
+        let speed = data.count > 1_000_000 && millis > 0
+            ? String(format: " · %.1f MB/s", Double(data.count) / 1_000_000 / (Double(millis) / 1000)) : ""
+        debugLog("\(method) \(url.absoluteString) → \(status) (\(millis) ms, \(data.count) bytes\(speed)) \(data.count < 4000 ? Self.summarize(data, response) : "")")
         if log || !allowedStatus.contains(status) {
             onLog?(LogEntry(date: started, method: method, path: path, status: status,
-                            millis: Self.ms(since: started), summary: Self.summarize(data, response)))
+                            millis: millis, summary: Self.summarize(data, response) + speed))
         }
         guard allowedStatus.contains(status) else {
             throw CameraHTTPError(status: status, path: path, body: String(decoding: data.prefix(600), as: UTF8.self))
