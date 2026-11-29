@@ -143,7 +143,7 @@ fun CapsLabel(text: String, color: Color = Theme.secondary, size: TextUnit = 11.
 
 /** The mark and the wordmark (the redesign's Finder mark, ui/BrandMark.kt). */
 @Composable
-fun BrandLockup(markSize: Dp) = FinderLockup(markSize)
+fun BrandLockup(markSize: Dp) = ApertureLockup(markSize)
 
 /** The app's wordmark: tracked capitals, as on a camera's top plate. */
 @Composable

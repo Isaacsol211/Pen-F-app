@@ -9,7 +9,7 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<!-- Launch screen: the Shutterlink aperture mark on the app's night-blue background. -->
+	<!-- Launch screen: the Shutterlink aperture mark (as the app icon) on the app's near-black background. -->
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

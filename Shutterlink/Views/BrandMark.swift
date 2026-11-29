@@ -1,45 +1,111 @@
 import SwiftUI
 
-/// The Shutterlink "Finder" mark: four frame corners round an accent focus point. The same drawing as the
-/// app icon and launch screen (tools/make_finder_icon.swift), drawn live so it stays sharp at any size.
-/// (Still called ApertureMark so every place that shows the mark keeps working.)
+/// The Shutterlink aperture mark: the same flat drawing as the app icon and launch screen
+/// (tools/make_icon.swift), drawn live so it stays sharp at any size. The opening animation moves
+/// `opening`, `twist` and `link`; everywhere else shows it as the icon does.
 struct ApertureMark: View {
-    /// Unused now; kept so existing call sites compile.
+    /// Opening radius as a fraction of the blade radius (0.41 is the icon).
     var opening: Double = 0.41
+    /// Extra turn of the blades in radians: an iris turns as it closes.
+    var twist: Double = 0
+    /// The amber Wi-Fi arcs off the ring's top-right.
     var showsLink = true
-    /// One colour for the whole mark (for faint backgrounds).
+    /// How much of the arcs shows: 0 none, 1 the inner one, 2 both (as on the icon).
+    var link: Double = 2
+    /// Outline-only rendering in one colour (for faint backgrounds).
     var monochrome: Color?
+
+    private static let seam = Color.black
+    /// The icon's amber (#FFB029), a little deeper than the app's accent, so the mark matches the icon.
+    private static let amber = Color(red: 1, green: 176 / 255, blue: 41 / 255)
+    private static let lightBlade = Color(red: 0.95, green: 0.953, blue: 0.96)
+    private static let darkBlade = Color(red: 0.80, green: 0.82, blue: 0.85)
 
     var body: some View {
         Canvas { ctx, size in
             let side = min(size.width, size.height)
-            let k = side / 120
-            ctx.translateBy(x: (size.width - side) / 2, y: (size.height - side) / 2)
-            ctx.scaleBy(x: k, y: k)
-            var corners = Path()
-            corners.move(to: CGPoint(x: 22, y: 46)); corners.addLine(to: CGPoint(x: 22, y: 22)); corners.addLine(to: CGPoint(x: 46, y: 22))
-            corners.move(to: CGPoint(x: 74, y: 22)); corners.addLine(to: CGPoint(x: 98, y: 22)); corners.addLine(to: CGPoint(x: 98, y: 46))
-            corners.move(to: CGPoint(x: 98, y: 74)); corners.addLine(to: CGPoint(x: 98, y: 98)); corners.addLine(to: CGPoint(x: 74, y: 98))
-            corners.move(to: CGPoint(x: 46, y: 98)); corners.addLine(to: CGPoint(x: 22, y: 98)); corners.addLine(to: CGPoint(x: 22, y: 74))
-            ctx.stroke(corners, with: .color(monochrome ?? Theme.text),
-                       style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
-            ctx.fill(Path(ellipseIn: CGRect(x: 49, y: 49, width: 22, height: 22)), with: .color(monochrome ?? Theme.accent))
+            // Same layout as the launch mark: drawn in a 1024 box, mark centred at 45.5 %, y up.
+            let k = side / 1024 * 1.12
+            ctx.translateBy(x: (size.width - side) / 2, y: (size.height + side) / 2)
+            ctx.scaleBy(x: 1, y: -1)
+            draw(in: &ctx, center: CGPoint(x: side * 0.455, y: side * 0.455), k: k)
         }
         .accessibilityHidden(true)
     }
+
+    private func draw(in ctx: inout GraphicsContext, center c: CGPoint, k: CGFloat) {
+        func circle(_ r: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: c.x - r * k, y: c.y - r * k, width: 2 * r * k, height: 2 * r * k))
+        }
+        let accent = monochrome ?? Self.amber
+        if monochrome == nil { ctx.fill(circle(340), with: .color(Self.seam)) }
+        ctx.stroke(circle(312), with: .color(accent), lineWidth: (monochrome == nil ? 30 : 10) * k)
+
+        let outer = 276 * k
+        let inner = outer * max(0.05, min(opening, 0.6))
+        let rotation = Double.pi / 12 + twist
+        let vertices = (0..<6).map { i -> CGPoint in
+            let a = rotation + Double(i) * .pi / 3
+            return CGPoint(x: c.x + inner * cos(a), y: c.y + inner * sin(a))
+        }
+        func rim(_ i: Int) -> CGPoint {
+            let a = vertices[(i + 5) % 6], b = vertices[i]
+            let len = hypot(b.x - a.x, b.y - a.y)
+            let d = CGPoint(x: (b.x - a.x) / len, y: (b.y - a.y) / len)
+            let p = CGPoint(x: b.x - c.x, y: b.y - c.y)
+            let dot = p.x * d.x + p.y * d.y
+            let t = -dot + sqrt(max(0, dot * dot - (p.x * p.x + p.y * p.y - outer * outer)))
+            return CGPoint(x: b.x + t * d.x, y: b.y + t * d.y)
+        }
+        for i in 0..<6 {
+            let p0 = rim(i), p1 = rim((i + 1) % 6)
+            var blade = Path()
+            blade.move(to: vertices[i])
+            blade.addLine(to: p0)
+            blade.addArc(center: c, radius: outer, startAngle: .radians(atan2(p0.y - c.y, p0.x - c.x)),
+                         endAngle: .radians(atan2(p1.y - c.y, p1.x - c.x)), clockwise: false)
+            blade.addLine(to: vertices[(i + 1) % 6])
+            blade.closeSubpath()
+            if let monochrome {
+                ctx.stroke(blade, with: .color(monochrome), lineWidth: 6 * k)
+                continue
+            }
+            ctx.fill(blade, with: .color(i % 2 == 0 ? Self.lightBlade : Self.darkBlade))
+            ctx.stroke(blade, with: .color(Self.seam), style: StrokeStyle(lineWidth: 12 * k, lineJoin: .round))
+        }
+        if monochrome == nil {
+            var hole = Path()
+            hole.addLines(vertices)
+            hole.closeSubpath()
+            ctx.fill(hole, with: .color(accent))
+            ctx.stroke(hole, with: .color(Self.seam), lineWidth: 12 * k)
+        }
+        if showsLink {
+            let origin = CGPoint(x: c.x + 250 * k, y: c.y + 250 * k)
+            for (index, r) in [104.0, 176.0].enumerated() {
+                // Each arc fades in and travels out a little as it arrives.
+                let shown = max(0, min(1, link - Double(index)))
+                guard shown > 0 else { continue }
+                var arc = Path()
+                arc.addArc(center: origin, radius: r * (0.82 + 0.18 * shown) * k, startAngle: .radians(.pi * 0.06),
+                           endAngle: .radians(.pi * 0.44), clockwise: false)
+                ctx.stroke(arc, with: .color(accent.opacity(shown)), style: StrokeStyle(lineWidth: 46 * k, lineCap: .round))
+            }
+        }
+    }
 }
 
-/// Mark + wordmark, as at the top of the Connect screen.
+/// Mark + name, as at the top of the Connect screen.
 struct BrandLockup: View {
     var markSize: CGFloat = 48
 
     var body: some View {
-        // The design's lockup: the mark at 28 pt and the name in 18 pt semibold (a little larger on
-        // the workspace home).
+        // The design's lockup: the mark at about 30 pt and the name in 18 pt semibold (a little larger
+        // on the workspace home).
         let scale = max(1, markSize / 44)
         HStack(spacing: 10) {
             ApertureMark()
-                .frame(width: 28 * scale, height: 28 * scale)
+                .frame(width: 32 * scale, height: 32 * scale)
             Text("Shutterlink")
                 .font(.system(size: 18 * scale, weight: .semibold))
                 .foregroundStyle(Theme.text)
@@ -50,8 +116,10 @@ struct BrandLockup: View {
     }
 }
 
-/// Continues the launch screen: the same mark, same place, on the same black, then fades away so
-/// the app appears without the mark jumping.
+/// Continues the launch screen: the same mark in the same place, then the shutter fires (the blades
+/// snap shut and open again), the Wi-Fi arcs link up one after the other, the dusk picture and the
+/// name come in, and it all clears to the app. About a second and a half; a tap skips it. With
+/// Reduce Motion the mark stays still and everything cross-fades.
 struct LaunchHandoff: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Shown once per launch.
@@ -59,6 +127,14 @@ struct LaunchHandoff: View {
     @State private var visible = !LaunchHandoff.shown
     @State private var leaving = false
     @State private var sceneIn = false
+    @State private var firing = false
+
+    /// The mark's state as the animation runs; the starting values are the launch screen's.
+    private struct Iris {
+        var opening = 0.41
+        var twist = 0.0
+        var link = 2.0
+    }
 
     var body: some View {
         if visible {
@@ -72,29 +148,70 @@ struct LaunchHandoff: View {
                 }
                 .ignoresSafeArea()
                 .opacity(sceneIn ? 1 : 0)
-                ApertureMark()
-                    .frame(width: 180, height: 180)
-                    .scaleEffect(leaving && !reduceMotion ? 0.82 : 1)
-                    .overlay(alignment: .bottom) {
-                        Text("Shutterlink")
-                            .font(.num(40))
-                            .tracking(0.8)
-                            .foregroundStyle(Theme.text)
-                            .fixedSize()
-                            .offset(y: 46)
-                            .opacity(sceneIn ? 1 : 0)
+                KeyframeAnimator(initialValue: Iris(), trigger: firing) { iris in
+                    ApertureMark(opening: iris.opening, twist: iris.twist, link: iris.link)
+                } keyframes: { _ in
+                    // Held as on the launch screen, snapped shut like a shutter firing, then open again.
+                    KeyframeTrack(\.opening) {
+                        LinearKeyframe(0.41, duration: 0.10)
+                        CubicKeyframe(0.06, duration: 0.14)
+                        SpringKeyframe(0.41, duration: 0.36, spring: .snappy(duration: 0.36))
                     }
+                    KeyframeTrack(\.twist) {
+                        LinearKeyframe(0, duration: 0.10)
+                        CubicKeyframe(-0.35, duration: 0.14)
+                        SpringKeyframe(0, duration: 0.36, spring: .snappy(duration: 0.36))
+                    }
+                    // The arcs drop as it fires and link up again, inner then outer, as it opens.
+                    KeyframeTrack(\.link) {
+                        LinearKeyframe(2, duration: 0.10)
+                        CubicKeyframe(0, duration: 0.10)
+                        LinearKeyframe(0, duration: 0.20)
+                        CubicKeyframe(1, duration: 0.16)
+                        CubicKeyframe(2, duration: 0.16)
+                    }
+                }
+                .frame(width: 180, height: 180)
+                .scaleEffect(leaving && !reduceMotion ? 0.88 : 1)
+                .overlay(alignment: .bottom) {
+                    Text("Shutterlink")
+                        .font(.num(40))
+                        .tracking(0.8)
+                        .foregroundStyle(Theme.text)
+                        .fixedSize()
+                        .offset(y: sceneIn || reduceMotion ? 46 : 54)
+                        .opacity(sceneIn ? 1 : 0)
+                }
             }
             .opacity(leaving ? 0 : 1)
+            .contentShape(.rect)
+            .onTapGesture { leave() }
             .allowsHitTesting(!leaving)
+            .accessibilityHidden(true)
             .task {
                 LaunchHandoff.shown = true
-                withAnimation(.easeOut(duration: 0.3)) { sceneIn = true }
-                try? await Task.sleep(for: .milliseconds(900))
-                withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.45)) { leaving = true }
-                try? await Task.sleep(for: .milliseconds(500))
-                visible = false
+                if reduceMotion {
+                    withAnimation(.easeOut(duration: 0.3)) { sceneIn = true }
+                    try? await Task.sleep(for: .milliseconds(900))
+                } else {
+                    firing = true
+                    // The picture comes in as the blades close, like the shot being taken; the
+                    // finished mark then holds for half a second.
+                    try? await Task.sleep(for: .milliseconds(240))
+                    withAnimation(.easeInOut(duration: 0.4)) { sceneIn = true }
+                    try? await Task.sleep(for: .milliseconds(960))
+                }
+                leave()
             }
+        }
+    }
+
+    private func leave() {
+        guard !leaving else { return }
+        withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.35)) { leaving = true }
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            visible = false
         }
     }
 }

@@ -199,7 +199,7 @@ fun ConnectScreen(camera: CameraModel) {
                                 }
                                 EmptyState()
                             } else {
-                                FinderLockup(40.dp, Modifier.padding(top = 20.dp))
+                                ApertureLockup(40.dp, Modifier.padding(top = 20.dp))
                                 scan?.let { open ->
                                     ScanToConnect(camera, busy = connecting && connectingId == null, note = scanNote,
                                         onClick = { scanNote = null; open() })
@@ -270,7 +270,7 @@ fun ConnectScreen(camera: CameraModel) {
 @Composable
 private fun Cover(compact: Boolean) {
     Column(Modifier.padding(top = if (compact) 16.dp else 32.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp)) {
-        FinderLockup(if (compact) 38.dp else 48.dp)
+        ApertureLockup(if (compact) 38.dp else 48.dp)
         SolidHeadline("Shoot from\nyour phone.", if (compact) 56.sp else 76.sp, Modifier.padding(top = if (compact) 0.dp else 24.dp))
         Text("Remote control for Olympus, OM System, Panasonic LUMIX, Nikon, Canon and Sony cameras over their own Wi-Fi.",
             color = Color(0xFFD8D4C9), fontSize = 15.sp, lineHeight = 21.sp)
@@ -484,7 +484,7 @@ private fun ConnectingView(camera: CameraModel, name: String, ssid: String?) {
     val status = camera.status ?: "Looking for the camera…"
     val stage = connectingStage(status)
     Column(Modifier.fillMaxWidth()) {
-        FinderLockup(40.dp, Modifier.padding(top = 20.dp))
+        ApertureLockup(40.dp, Modifier.padding(top = 20.dp))
         ConnectingArt(Modifier.padding(top = 10.dp).fillMaxWidth().height(300.dp))
         AutoFitText(name, Theme.num(44.sp), Theme.text, Modifier.fillMaxWidth(), TextAlign.Start)
         Text(status, color = Theme.accent, fontSize = 17.sp,
