@@ -239,10 +239,16 @@ fun GalleryScreen(camera: CameraModel, onDone: () -> Unit) {
                     )
                 }
             }
+            val allPicked = visible.isNotEmpty() && visible.all { it.path in picked }
             GalleryBottomBar(
-                camera, selecting, starredOnly, starredCount, importing, picked.size, selectionProgress,
+                camera, selecting, starredOnly, starredCount, importing, picked.size, visible.size, allPicked,
+                selectionProgress,
                 setStarredOnly = { if (starredOnly != it) { starredOnly = it; feedback(Feedback.Moment.SELECT) } },
                 startSelecting = { selecting = true },
+                toggleAll = {
+                    picked = if (allPicked) emptySet() else visible.map { it.path }.toSet()
+                    feedback(Feedback.Moment.SELECT)
+                },
                 saveSelection = ::saveSelection,
             )
         }
@@ -469,9 +475,12 @@ private fun GalleryBottomBar(
     starredCount: Int,
     importing: Boolean,
     pickedCount: Int,
+    visibleCount: Int,
+    allPicked: Boolean,
     selectionProgress: Pair<Int, Int>?,
     setStarredOnly: (Boolean) -> Unit,
     startSelecting: () -> Unit,
+    toggleAll: () -> Unit,
     saveSelection: (raws: Boolean) -> Unit,
 ) {
     if (camera.rawImport == null && camera.images.isEmpty() && !selecting) return
@@ -481,7 +490,8 @@ private fun GalleryBottomBar(
         RawImportBar(camera)
         if (selecting) {
             val busy = selectionProgress != null
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+            // The count and Select all on a row of their own, so neither gets cut off beside the buttons.
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     when {
@@ -489,14 +499,22 @@ private fun GalleryBottomBar(
                         pickedCount == 0 -> "Tap photos to select them"
                         else -> "$pickedCount selected"
                     },
-                    style = galleryText(13.sp), color = Theme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = galleryText(13.sp), color = Theme.secondary,
                     modifier = Modifier.weight(1f),
                 )
+                if (!busy && visibleCount > 0) {
+                    HeaderButton(if (allPicked) "Select none" else "Select all", color = Theme.accent,
+                        enabled = !importing, onClick = toggleAll)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SurfaceButton(onClick = { saveSelection(true) }, enabled = pickedCount > 0 && !busy && !importing,
                     modifier = Modifier.semantics { contentDescription = "Save the RAW files of the selected photos" }) {
                     Text("RAWs")
                 }
-                AccentButton(onClick = { saveSelection(false) }, enabled = pickedCount > 0 && !busy && !importing) {
+                AccentButton(onClick = { saveSelection(false) }, enabled = pickedCount > 0 && !busy && !importing,
+                    modifier = Modifier.weight(1f)) {
                     Text("Save to gallery", maxLines = 1)
                 }
             }

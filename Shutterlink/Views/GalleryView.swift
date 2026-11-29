@@ -159,30 +159,50 @@ struct GalleryView: View {
     private var selectionBar: some View {
         let count = picked.count
         let busy = selectionProgress != nil
+        let allPicked = !visibleImages.isEmpty && visibleImages.allSatisfy { picked.contains($0.id) }
+        // The count and Select all on a row of their own, so neither gets cut off beside the buttons.
         return VStack(spacing: 8) {
             RawImportBar()
+            selectionRows(count: count, busy: busy, allPicked: allPicked)
+        }
+        .background(Theme.background.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
+    }
+
+    private func selectionRows(count: Int, busy: Bool, allPicked: Bool) -> some View {
+        VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Text(busy ? "Saving \(selectionProgress!.done + 1) of \(selectionProgress!.total)…"
                           : count == 0 ? "Tap photos to select them" : "\(count) selected")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !busy && !visibleImages.isEmpty {
+                    Button(allPicked ? "Select none" : "Select all") {
+                        withAnimation(.snappy) {
+                            picked = allPicked ? [] : Set(visibleImages.map(\.id))
+                        }
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: Theme.target)
+                    .disabled(importing)
+                }
+            }
+            HStack(spacing: 8) {
                 Button("RAWs") { saveSelection(raws: true) }
                     .buttonStyle(.surface)
                     .disabled(count == 0 || busy || importing)
                     .accessibilityLabel("Save the RAW files of the selected photos")
                 Button("Save to Photos") { saveSelection(raws: false) }
                     .buttonStyle(.accent)
-                    .fixedSize()
                     .disabled(count == 0 || busy || importing)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 4)
         }
-        .background(Theme.background.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
     }
 
     /// Saves the ticked photos (or their RAW files) to Photos one by one, with the same per-photo
