@@ -140,6 +140,8 @@ struct RemoteView: View {
 
     /// Widest the portrait controls get, so they stay within reach on an iPad.
     static let controlsMaxWidth: CGFloat = 640
+    /// Portrait: the top bar plus everything under the picture (setting line, values, dial, shutter row).
+    static let portraitControlsHeight: CGFloat = 440
 
     /// Whether the Dynamic Island is on the leading side (phone layouts in landscape): the fallback
     /// for scenes with no vertical bar (iPhones without one, iOS before 27.1). Landscape safe-area
@@ -197,6 +199,9 @@ struct RemoteView: View {
                 InfoBar { menuButton }
                 liveView(cornerRadius: 0, loupeControlsBelow: true)
                     .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                    // On short phones (iPhone SE: 647 pt) the full-width picture would push the shutter row
+                    // off the bottom, so the picture gives up the height the controls under it need.
+                    .frame(maxHeight: max(180, height - Self.portraitControlsHeight))
                     .overlay(alignment: .top) { ErrorBanner().padding(.top, 8) }
                 if camera.properties.isEmpty {
                     Text("Reading camera settings…")
