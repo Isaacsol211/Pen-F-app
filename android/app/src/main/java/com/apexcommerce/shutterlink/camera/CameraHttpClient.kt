@@ -1,7 +1,10 @@
 package com.apexcommerce.shutterlink.camera
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -17,12 +20,14 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.OutputStream
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -131,6 +136,31 @@ class CameraHttpClient(
     /** Separate connection that skips the queue, for stopping a running exposure. */
     private val urgentClient = Http.base.newBuilder().connectionPool(ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
     private val gate = Mutex()
+    /** Card files stream on the same connection, timing out only when the camera goes quiet. */
+    private val transferClient = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+
+    /**
+     * While card files are coming off the camera (and for a moment after each one, as the next
+     * starts), thumbnail requests wait, so a batch of downloads runs back to back.
+     */
+    private enum class Lane { NORMAL, TRANSFER, BACKGROUND }
+    private val transfers = AtomicInteger(0)
+    @Volatile private var quietUntil = 0L
+
+    private suspend fun <T> queued(lane: Lane, block: suspend () -> T): T {
+        if (lane == Lane.TRANSFER) transfers.incrementAndGet()
+        try {
+            if (lane == Lane.BACKGROUND) {
+                while (transfers.get() > 0 || SystemClock.elapsedRealtime() < quietUntil) delay(250)
+            }
+            return gate.withLock { block() }
+        } finally {
+            if (lane == Lane.TRANSFER) {
+                quietUntil = SystemClock.elapsedRealtime() + 1500
+                transfers.decrementAndGet()
+            }
+        }
+    }
 
     /** Sent with every command to the camera's own path (not absolute URLs), e.g. LUMIX's X-SESSION_ID. */
     @Volatile
@@ -140,8 +170,11 @@ class CameraHttpClient(
     suspend fun getUrgent(cgi: String, params: List<Pair<String, String>> = emptyList()): ByteArray =
         perform(urgentClient, "GET", path(cgi, params), null, null, 10.0, true, emptyMap())
 
-    suspend fun get(cgi: String, params: List<Pair<String, String>> = emptyList(), timeout: Double = 10.0, log: Boolean = true): ByteArray =
-        send("GET", path(cgi, params), null, null, timeout, log)
+    /** [background] marks a request that can wait while card files are downloading (thumbnails). */
+    suspend fun get(
+        cgi: String, params: List<Pair<String, String>> = emptyList(), timeout: Double = 10.0, log: Boolean = true,
+        background: Boolean = false,
+    ): ByteArray = send("GET", path(cgi, params), null, null, timeout, log, lane = if (background) Lane.BACKGROUND else Lane.NORMAL)
 
     suspend fun post(cgi: String, params: List<Pair<String, String>>, xml: String): ByteArray =
         send("POST", path(cgi, params), xml.toByteArray(), "text/plain;charset=utf-8", 10.0, true)
@@ -150,14 +183,25 @@ class CameraHttpClient(
     suspend fun download(path: String, timeout: Double = 180.0): ByteArray = send("GET", path, null, null, timeout, true)
 
     /** GET an absolute URL (Panasonic serves photos from its UPnP server on another port). */
-    suspend fun fetch(url: String?, timeout: Double = 30.0, log: Boolean = true): ByteArray {
+    suspend fun fetch(url: String?, timeout: Double = 30.0, log: Boolean = true, background: Boolean = false): ByteArray {
         if (url == null) throw CameraException("The camera gave no address for this file.")
-        return send("GET", url, null, null, timeout, log)
+        return send("GET", url, null, null, timeout, log, lane = if (background) Lane.BACKGROUND else Lane.NORMAL)
+    }
+
+    /**
+     * A card file written into [out] as it arrives instead of held in memory: a path on the camera
+     * (/DCIM/100OLYMP/P1010001.ORF) or an absolute URL (LUMIX, Sony). It fails only if the camera goes
+     * quiet for a minute, however long the whole file takes. Returns the bytes written.
+     */
+    suspend fun downloadTo(path: String?, out: OutputStream): Long {
+        if (path == null) throw CameraException("The camera gave no address for this file.")
+        return queued(Lane.TRANSFER) { performDownload(path, out) }
     }
 
     /** Thumbnail of a card file served by URL (LUMIX UPnP, Sony avContent), or null. */
     suspend fun fetchThumbnail(image: CameraImage): Bitmap? =
-        image.urls?.let { u -> attempt { fetch(u.thumbnail ?: u.preview ?: u.original, log = false) } }?.let { decodeImage(it) }
+        image.urls?.let { u -> attempt { fetch(u.thumbnail ?: u.preview ?: u.original, log = false, background = true) } }
+            ?.let { decodeImage(it) }
 
     suspend fun fetchPreview(image: CameraImage): Bitmap =
         decodeImage(fetch(image.urls?.let { it.preview ?: it.thumbnail ?: it.original }))
@@ -171,14 +215,14 @@ class CameraHttpClient(
     /** Any method, path (or absolute URL) and JSON body: Canon CCAPI's PUTs, Sony's JSON-RPC. */
     suspend fun request(
         method: String, path: String, json: Any? = null, timeout: Double = 10.0,
-        log: Boolean = true, urgent: Boolean = false,
+        log: Boolean = true, urgent: Boolean = false, background: Boolean = false,
     ): ByteArray {
         val body = json?.let { (if (it is Map<*, *>) JSONObject(it) else it).toString().toByteArray() }
         val type = if (json != null) "application/json" else null
         // OkHttp insists on a body for POST/PUT.
         val sendBody = body ?: if (method == "POST" || method == "PUT") ByteArray(0) else null
         return if (urgent) perform(urgentClient, method, path, sendBody, type, timeout, log, emptyMap())
-        else send(method, path, sendBody, type, timeout, log)
+        else send(method, path, sendBody, type, timeout, log, lane = if (background) Lane.BACKGROUND else Lane.NORMAL)
     }
 
     /** Like `request`, decoding a JSON object reply (empty for an empty body). */
@@ -197,13 +241,56 @@ class CameraHttpClient(
 
     private suspend fun send(
         method: String, path: String, body: ByteArray?, contentType: String?, timeout: Double, log: Boolean,
-        headers: Map<String, String> = emptyMap(),
-    ): ByteArray = gate.withLock { perform(client, method, path, body, contentType, timeout, log, headers) }
+        headers: Map<String, String> = emptyMap(), lane: Lane = Lane.NORMAL,
+    ): ByteArray = queued(lane) { perform(client, method, path, body, contentType, timeout, log, headers) }
 
-    private suspend fun perform(
-        http: OkHttpClient, method: String, path: String, body: ByteArray?, contentType: String?,
-        timeout: Double, log: Boolean, headers: Map<String, String>,
-    ): ByteArray {
+    private suspend fun performDownload(path: String, out: OutputStream): Long {
+        val call = transferClient.newCall(buildRequest("GET", path, null, null, emptyMap()))
+        call.timeout().timeout(0, TimeUnit.MILLISECONDS)
+        val started = System.currentTimeMillis()
+        var status = 0
+        var type = ""
+        var errorBody = ByteArray(0)
+        var written = 0L
+        try {
+            withContext(Dispatchers.IO) {
+                call.await().use { response ->
+                    status = response.code
+                    type = response.header("Content-Type") ?: ""
+                    val body = response.body ?: return@use
+                    if (status !in allowedStatus) {
+                        errorBody = body.bytes()
+                        return@use
+                    }
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            out.write(buffer, 0, n)
+                            written += n
+                        }
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            debugLog("GET $path FAILED after ${System.currentTimeMillis() - started} ms ($written bytes): $e")
+            onLog(LogEntry(started, "GET", path, null, System.currentTimeMillis() - started, describeIo(e)))
+            throw e
+        }
+        val ms = System.currentTimeMillis() - started
+        val speed = if (written > 1_000_000 && ms > 0)
+            " · %.1f MB/s".format(java.util.Locale.US, written / 1_000_000.0 / (ms / 1000.0)) else ""
+        debugLog("GET $path → $status ($ms ms, $written bytes streamed$speed)")
+        onLog(LogEntry(started, "GET", path, status, ms, "$type · ${written / 1024} KB$speed"))
+        if (status !in allowedStatus) throw CameraHttpException(status, path, String(errorBody.copyOf(minOf(600, errorBody.size))))
+        return written
+    }
+
+    private fun buildRequest(
+        method: String, path: String, body: ByteArray?, contentType: String?, headers: Map<String, String>,
+    ): Request {
         val absolute = path.startsWith("http")
         val address = if (absolute) path else "http://$host$path"
         val builder = try {
@@ -216,7 +303,15 @@ class CameraHttpClient(
         headers.forEach { (k, v) -> builder.header(k, v) }
         val requestBody = body?.toRequestBody(contentType?.toMediaType())
         builder.method(method, requestBody)
-        val call = http.newCall(builder.build())
+        return builder.build()
+    }
+
+    private suspend fun perform(
+        http: OkHttpClient, method: String, path: String, body: ByteArray?, contentType: String?,
+        timeout: Double, log: Boolean, headers: Map<String, String>,
+    ): ByteArray {
+        val address = if (path.startsWith("http")) path else "http://$host$path"
+        val call = http.newCall(buildRequest(method, path, body, contentType, headers))
         call.timeout().timeout((timeout * 1000).toLong(), TimeUnit.MILLISECONDS)
 
         val started = System.currentTimeMillis()

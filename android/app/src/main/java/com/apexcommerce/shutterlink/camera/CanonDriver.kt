@@ -342,13 +342,17 @@ class CanonDriver(private val camera: CameraModel) : CameraDriver {
     }
 
     override suspend fun thumbnail(image: CameraImage): Bitmap? =
-        attempt { client.request("GET", image.path + "?kind=thumbnail", log = false) }?.let { decodeImage(it) }
+        attempt { client.request("GET", image.path + "?kind=thumbnail", log = false, background = true) }?.let { decodeImage(it) }
 
     override suspend fun preview(image: CameraImage): Bitmap =
         decodeImage(client.request("GET", image.path + "?kind=display", timeout = 30.0)) ?: throw CameraException("Couldn't decode the preview.")
 
     override suspend fun downloadOriginal(image: CameraImage): ByteArray =
         client.request("GET", image.path, timeout = 300.0)
+
+    override suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
+        client.downloadTo(image.path, out)
+    }
 
     companion object {
         private val SETTINGS: List<Pair<String, String>> = listOf(

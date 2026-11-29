@@ -9,6 +9,8 @@
     <!-- Asking Android for the camera's Wi-Fi network (requestNetwork / WifiNetworkSpecifier). -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Keeps Wi-Fi at full speed while photos download from the camera (a Wi-Fi lock). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 13+: joining a camera's Wi-Fi from the app. Never used to find location. -->
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"

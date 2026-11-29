@@ -105,6 +105,7 @@ import com.apexcommerce.shutterlink.camera.isStarred
 import com.apexcommerce.shutterlink.camera.rawCompanion
 import com.apexcommerce.shutterlink.camera.toggleStar
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -174,6 +175,8 @@ fun GalleryScreen(camera: CameraModel, onDone: () -> Unit) {
             var saved = 0
             var failed = 0
             var withoutRaw = 0
+            // Each file finishes going into the gallery while the next one comes off the camera.
+            val finishing = mutableListOf<Deferred<String>>()
             for ((index, image) in images.withIndex()) {
                 selectionProgress = index to images.size
                 val target = if (raws) camera.rawCompanion(image) else image
@@ -181,13 +184,22 @@ fun GalleryScreen(camera: CameraModel, onDone: () -> Unit) {
                     withoutRaw++
                 } else {
                     try {
-                        camera.saveOriginal(target)
-                        saved++
+                        finishing += camera.startSavingOriginal(target)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         failed++
                     }
+                }
+            }
+            for (file in finishing) {
+                try {
+                    file.await()
+                    saved++
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed++
                 }
             }
             var message = when {

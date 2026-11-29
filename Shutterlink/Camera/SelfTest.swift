@@ -230,6 +230,19 @@ enum DriverSelfTest {
                 let data = try? await camera.downloadOriginal(raw)
                 check("download RAW", (data?.count ?? 0) > 100_000, "\(raw.name) \(data?.count ?? 0) bytes")
             }
+            // Streamed to files, two at a time overlapping (the card browser's Save and starred RAWs).
+            let batch = Array(camera.images.filter { !$0.isVideo && !$0.isDirectory }.prefix(2))
+            if !batch.isEmpty {
+                let results = await camera.transfer(batch) { file, _ in
+                    (try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+                }
+                let sizes = results.map { (try? $0.get()) ?? -1 }
+                let expected = batch.map(\.size)
+                // Some cameras list no sizes (0): then any non-empty file will do.
+                let matches = zip(sizes, expected).allSatisfy { $0 > 0 && ($1 <= 0 || $0 == $1) }
+                check("download to files", results.count == batch.count && matches,
+                      "\(batch.map(\.name)) sizes \(sizes) listed \(expected)")
+            }
             await camera.closeGallery()
             await wait(8) { camera.liveViewRunning && camera.fps > 2 }
             check("live view after card", camera.liveViewRunning && camera.fps > 0, "fps=\(camera.fps)")

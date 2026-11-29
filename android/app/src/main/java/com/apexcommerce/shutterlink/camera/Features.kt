@@ -1,6 +1,7 @@
 package com.apexcommerce.shutterlink.camera
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -309,6 +310,8 @@ fun CameraModel.downloadStarredRaws() {
         var saved = 0
         var failed = 0
         var cancelled = false
+        // Each RAW finishes going into Downloads while the next one comes off the camera.
+        val finishing = mutableListOf<Pair<CameraImage, Deferred<String>>>()
         for (raw in raws) {
             if (!isActive) {
                 cancelled = true
@@ -316,8 +319,7 @@ fun CameraModel.downloadStarredRaws() {
             }
             rawImport = rawImport?.copy(current = raw.name)
             try {
-                saveOriginal(raw)
-                saved++
+                finishing += raw to startSavingOriginal(raw)
             } catch (e: CancellationException) {
                 cancelled = true
                 break
@@ -326,6 +328,18 @@ fun CameraModel.downloadStarredRaws() {
                 failed++
             }
             rawImport = rawImport?.copy(done = (rawImport?.done ?: 0) + 1)
+        }
+        // Files already off the camera are finished even after Stop.
+        withContext(NonCancellable) {
+            for ((raw, file) in finishing) {
+                try {
+                    file.await()
+                    saved++
+                } catch (e: Throwable) {
+                    debugLog("RAW download ${raw.name}: ${e.message}")
+                    failed++
+                }
+            }
         }
         var message = if (saved == 0) "No RAW files were saved." else "Saved $saved to Download ▸ Shutterlink ▸ RAW."
         if (failed > 0) message += " $failed couldn't be downloaded."

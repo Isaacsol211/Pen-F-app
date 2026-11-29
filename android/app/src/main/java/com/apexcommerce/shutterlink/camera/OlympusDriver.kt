@@ -333,7 +333,8 @@ class OlympusDriver(private val camera: CameraModel) : CameraDriver {
     }
 
     override suspend fun thumbnail(image: CameraImage): Bitmap? =
-        runCatching { client.get("get_thumbnail", listOf("DIR" to image.path), log = false) }.getOrNull()?.let { decodeImage(it) }
+        runCatching { client.get("get_thumbnail", listOf("DIR" to image.path), log = false, background = true) }.getOrNull()
+            ?.let { decodeImage(it) }
 
     override suspend fun preview(image: CameraImage): Bitmap {
         if (image.fileExtension == "JPG") {
@@ -349,4 +350,7 @@ class OlympusDriver(private val camera: CameraModel) : CameraDriver {
     }
 
     override suspend fun downloadOriginal(image: CameraImage): ByteArray = client.download(image.path)
+    override suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
+        client.downloadTo(image.path, out)
+    }
 }

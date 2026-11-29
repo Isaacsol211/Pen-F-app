@@ -4,7 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import java.io.OutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
 /**
@@ -17,7 +22,27 @@ object MediaSaver {
     val rawExtensions = setOf("ORF", "RW2", "DNG", "NEF", "NRW", "CR3", "CR2", "ARW", "RAF")
 
     /** Returns where the file went, for a toast. */
-    suspend fun save(context: Context, data: ByteArray, image: CameraImage): String = withContext(Dispatchers.IO) {
+    suspend fun save(context: Context, data: ByteArray, image: CameraImage): String = save(context, image) { it.write(data) }
+
+    /**
+     * Like `save`, with [write] filling the new file as it goes: a download streams straight into the
+     * gallery, so there's no copy in memory and no wait between downloading and saving.
+     */
+    suspend fun save(context: Context, image: CameraImage, write: suspend (OutputStream) -> Unit): String =
+        startSave(context, image, write).await()
+
+    /** Where files are closed and shown in the gallery after their download, see `startSave`. */
+    private val finishing = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Like `save`, but returns once [write] has filled the file. Closing it and showing it in the
+     * gallery (the phone reads a new photo through first, most of a second for a big file) carry on
+     * in the background, so a batch's next download starts straight away. The result completes with
+     * where the file went, or fails (and the file is removed).
+     */
+    suspend fun startSave(
+        context: Context, image: CameraImage, write: suspend (OutputStream) -> Unit,
+    ): Deferred<String> = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val ext = image.fileExtension
         val (collection, mime, folder) = when {
@@ -47,14 +72,30 @@ object MediaSaver {
             }
         }
         val uri = resolver.insert(collection, values) ?: throw CameraException("The phone refused to save ${image.name}.")
-        try {
-            resolver.openOutputStream(uri)?.use { it.write(data) } ?: throw CameraException("Couldn't write ${image.name}.")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        val out = try {
+            resolver.openOutputStream(uri) ?: throw CameraException("Couldn't write ${image.name}.")
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
             throw e
         }
-        // "Pictures ▸ Shutterlink", "Download ▸ Shutterlink ▸ RAW"…
-        folder.replace("/", " ▸ ")
+        try {
+            write(out)
+        } catch (e: Throwable) {
+            runCatching { out.close() }
+            resolver.delete(uri, null, null)
+            throw e
+        }
+        finishing.async {
+            try {
+                out.close()
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            } catch (e: Exception) {
+                debugLog("finishing ${image.name}: $e")
+                resolver.delete(uri, null, null)
+                throw e
+            }
+            // "Pictures ▸ Shutterlink", "Download ▸ Shutterlink ▸ RAW"…
+            folder.replace("/", " ▸ ")
+        }
     }
 }

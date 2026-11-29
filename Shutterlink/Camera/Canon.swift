@@ -416,7 +416,7 @@ final class CanonDriver: CameraDriver {
     }
 
     func thumbnail(for image: CameraImage) async -> UIImage? {
-        guard let data = try? await client.request("GET", image.path + "?kind=thumbnail", log: false) else { return nil }
+        guard let data = try? await client.request("GET", image.path + "?kind=thumbnail", log: false, background: true) else { return nil }
         return UIImage(data: data)
     }
 
@@ -428,5 +428,9 @@ final class CanonDriver: CameraDriver {
 
     func downloadOriginal(_ image: CameraImage) async throws -> Data {
         try await client.request("GET", image.path, timeout: 300)
+    }
+
+    func downloadOriginal(_ image: CameraImage, to file: URL) async throws {
+        try await client.downloadFile(image.path, to: file, timeout: 300)
     }
 }

@@ -171,6 +171,21 @@ object DriverSelfTest {
                 val data = runCatching { camera.downloadOriginal(raw) }.getOrNull()
                 check("download RAW", (data?.size ?: 0) > 100_000, "${raw.name} ${data?.size ?: 0} bytes")
             }
+            // Streamed as the card browser's Save does it, two files back to back.
+            val batch = camera.images.filter { !it.isVideo && !it.isDirectory }.take(2)
+            if (batch.isNotEmpty()) {
+                val sizes = batch.map { image ->
+                    runCatching {
+                        val out = java.io.ByteArrayOutputStream()
+                        camera.downloadOriginal(image, out)
+                        out.size().toLong()
+                    }.getOrDefault(-1L)
+                }
+                val listed = batch.map { it.size }
+                // Some cameras list no sizes (0): then any non-empty file will do.
+                val matches = sizes.zip(listed).all { (got, want) -> got > 0 && (want <= 0 || got == want) }
+                check("download streamed", matches, "${batch.map { it.name }} sizes $sizes listed $listed")
+            }
             camera.closeGallery()
             waitFor(8.0) { camera.liveViewRunning && camera.fps > 2 }
             check("live view after card", camera.liveViewRunning && camera.fps > 0, "fps=${camera.fps}")

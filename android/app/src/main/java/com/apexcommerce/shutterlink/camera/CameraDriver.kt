@@ -97,6 +97,13 @@ interface CameraDriver {
     suspend fun thumbnail(image: CameraImage): Bitmap?
     suspend fun preview(image: CameraImage): Bitmap
     suspend fun downloadOriginal(image: CameraImage): ByteArray
+    /**
+     * The original written into [out] as it arrives (cameras that serve files over HTTP). Others
+     * (Nikon's PTP/IP) fetch the whole file into memory, then write it.
+     */
+    suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
+        out.write(downloadOriginal(image))
+    }
 }
 
 /** Shared helpers for drivers that map a camera's own values onto the app's spellings. */

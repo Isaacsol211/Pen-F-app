@@ -371,7 +371,7 @@ final class OlympusDriver: CameraDriver {
     }
 
     func thumbnail(for image: CameraImage) async -> UIImage? {
-        guard let data = try? await client.get("get_thumbnail", [("DIR", image.path)], log: false) else { return nil }
+        guard let data = try? await client.get("get_thumbnail", [("DIR", image.path)], log: false, background: true) else { return nil }
         return UIImage(data: data)
     }
 
@@ -395,5 +395,9 @@ final class OlympusDriver: CameraDriver {
 
     func downloadOriginal(_ image: CameraImage) async throws -> Data {
         try await client.download(path: image.path)
+    }
+
+    func downloadOriginal(_ image: CameraImage, to file: URL) async throws {
+        try await client.downloadFile(image.path, to: file)
     }
 }

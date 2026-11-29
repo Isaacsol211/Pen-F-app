@@ -212,27 +212,33 @@ struct GalleryView: View {
         guard !images.isEmpty else { return }
         selectionProgress = (0, images.count)
         Task {
-            if raws {
-                let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-                guard access == .authorized || access == .limited else {
-                    camera.rawImport = RawImportProgress(message: "Photos access is off. Turn it on in Settings ▸ Shutterlink ▸ Photos.")
-                    selectionProgress = nil
-                    return
+            let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard access == .authorized || access == .limited else {
+                camera.rawImport = RawImportProgress(message: "Photos access is off. Turn it on in Settings ▸ Shutterlink ▸ Photos.")
+                selectionProgress = nil
+                return
+            }
+            var targets: [CameraImage] = []
+            var withoutRAW = 0
+            for image in images {
+                if !raws {
+                    targets.append(image)
+                } else if let raw = camera.rawCompanion(of: image) {
+                    targets.append(raw)
+                } else {
+                    withoutRAW += 1
                 }
             }
-            var saved = 0, failed = 0, withoutRAW = 0
-            for (index, image) in images.enumerated() {
-                selectionProgress = (index, images.count)
-                do {
-                    if raws {
-                        guard let raw = camera.rawCompanion(of: image) else { withoutRAW += 1; continue }
-                        _ = try await camera.addToPhotos(try await camera.downloadOriginal(raw), for: raw)
-                    } else {
-                        _ = try await camera.saveOriginalToPhotos(image)
-                    }
-                    saved += 1
-                } catch {
-                    debugLog("save selection \(image.name): \(error.localizedDescription)")
+            // Each file goes to Photos while the next one comes off the camera.
+            let results = await camera.transfer(targets, willStart: { selectionProgress = ($0, targets.count) }) { file, target in
+                try await camera.addToPhotos(fileAt: file, for: target)
+            }
+            var saved = 0, failed = 0
+            for (target, result) in zip(targets, results) {
+                switch result {
+                case .success: saved += 1
+                case .failure(let error):
+                    debugLog("save selection \(target.name): \(error.localizedDescription)")
                     failed += 1
                 }
             }

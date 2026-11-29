@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.RectF
+import android.net.wifi.WifiManager
 import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -780,8 +781,42 @@ class CameraModel private constructor(val context: Context) {
 
     suspend fun downloadOriginal(image: CameraImage): ByteArray = connectedDriver.downloadOriginal(image)
 
-    /** Saves the original to the phone's gallery (Pictures/Shutterlink; RAWs to Downloads). */
-    suspend fun saveOriginal(image: CameraImage): String = MediaSaver.save(context, downloadOriginal(image), image)
+    /** The original written into [out] as it comes off the camera. */
+    suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) = connectedDriver.downloadOriginal(image, out)
+
+    /**
+     * Saves the original to the phone's gallery (Pictures/Shutterlink; RAWs to Downloads), streaming it
+     * straight into the new file as it comes off the camera.
+     */
+    suspend fun saveOriginal(image: CameraImage): String = startSavingOriginal(image).await()
+
+    /**
+     * `saveOriginal` for a batch: returns once the file is off the camera, so the next download can
+     * start while the phone finishes this one; the result completes when it's in the gallery.
+     */
+    suspend fun startSavingOriginal(image: CameraImage): kotlinx.coroutines.Deferred<String> = withTransferWifi {
+        MediaSaver.startSave(context, image) { out -> downloadOriginal(image, out) }
+    }
+
+    /**
+     * Android's Wi-Fi power saving can slow a long download to a crawl; this keeps the radio at full
+     * speed while files come off the camera (only while the app is in front with the screen on,
+     * which is when the card browser is saving).
+     */
+    private val transferWifiLock: WifiManager.WifiLock by lazy {
+        (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+            .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Shutterlink:card-download")
+            .apply { setReferenceCounted(true) }
+    }
+
+    private suspend fun <T> withTransferWifi(block: suspend () -> T): T {
+        transferWifiLock.acquire()
+        try {
+            return block()
+        } finally {
+            transferWifiLock.release()
+        }
+    }
 
     // MARK: - Log & errors
 

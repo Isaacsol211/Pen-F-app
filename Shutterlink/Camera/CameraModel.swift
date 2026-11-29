@@ -1,3 +1,4 @@
+import ImageIO
 import Photos
 import SwiftUI
 
@@ -767,21 +768,96 @@ final class CameraModel {
         return try await driver.downloadOriginal(image)
     }
 
+    /// The original streamed into a temporary file of its own instead of held in memory (a 60 MB RAW
+    /// would otherwise sit in memory more than once). The caller owns the file and deletes it.
+    func downloadOriginalToFile(_ image: CameraImage) async throws -> URL {
+        guard let driver else { throw CameraError("Not connected.") }
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("Card downloads", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(image.fileExtension.lowercased())
+        do {
+            try await driver.downloadOriginal(image, to: file)
+        } catch {
+            try? fm.removeItem(at: file)
+            throw error
+        }
+        return file
+    }
+
+    /// Downloads `images` one after another, each straight to a file, and hands each file to `store`
+    /// while the next one downloads, so the camera's Wi-Fi isn't left idle while Photos takes a file.
+    /// `store` may move the file away; whatever it leaves is deleted. One result per image, in order;
+    /// fewer when the task is cancelled part way.
+    func transfer<T: Sendable>(_ images: [CameraImage], willStart: (Int) -> Void = { _ in },
+                               store: @escaping @MainActor (URL, CameraImage) async throws -> T) async -> [Result<T, Error>] {
+        var results: [Result<T, Error>] = []
+        var storing: Task<Result<T, Error>, Never>?
+        for (index, image) in images.enumerated() {
+            if Task.isCancelled { break }
+            willStart(index)
+            let file: URL
+            do {
+                file = try await downloadOriginalToFile(image)
+            } catch {
+                if let previous = storing { results.append(await previous.value); storing = nil }
+                results.append(.failure(error))
+                continue
+            }
+            if let previous = storing { results.append(await previous.value) }
+            storing = Task { @MainActor in
+                defer { try? FileManager.default.removeItem(at: file) }
+                do { return .success(try await store(file, image)) } catch { return .failure(error) }
+            }
+        }
+        if let storing { results.append(await storing.value) }
+        return results
+    }
+
     /// Returns whether the photo was geotagged.
     @discardableResult
     func saveOriginalToPhotos(_ image: CameraImage) async throws -> Bool {
-        let data = try await downloadOriginal(image)
         let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard access == .authorized || access == .limited else {
             throw CameraError("Photos access is off. Turn it on in \(Platform.photosSettings).")
         }
-        return try await addToPhotos(data, for: image)
+        let file = try await downloadOriginalToFile(image)
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try await addToPhotos(fileAt: file, for: image)
     }
 
     /// Adds a downloaded file to Photos, with the logged location nearest its capture time when
     /// geotagging is on. Returns whether a location was added.
     @discardableResult
     func addToPhotos(_ data: Data, for image: CameraImage) async throws -> Bool {
+        try await addToPhotos(.data(data), for: image)
+    }
+
+    /// The same from a file. With `move` Photos takes the file itself rather than a copy; pass false
+    /// when the file is needed afterwards (Photos may refuse it).
+    @discardableResult
+    func addToPhotos(fileAt file: URL, for image: CameraImage, move: Bool = true) async throws -> Bool {
+        try await addToPhotos(.file(file, move: move), for: image)
+    }
+
+    /// Whether this iOS can read the image: its header gives a size (reading only the header).
+    static func isReadableImage(_ file: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return false }
+        return (properties[kCGImagePropertyPixelWidth] as? Int ?? 0) > 0
+    }
+
+    private enum PhotoSource: Sendable {
+        case data(Data)
+        case file(URL, move: Bool)
+    }
+
+    private func addToPhotos(_ source: PhotoSource, for image: CameraImage) async throws -> Bool {
+        // Photos takes a file it can't read without complaint (it refuses the same bytes as data), so
+        // check first: then a RAW this iOS can't open goes to Files instead of into Photos broken.
+        if case .file(let file, _) = source, !image.isVideo, !Self.isReadableImage(file) {
+            throw CameraError("Photos can't open \(image.name).")
+        }
         let type: PHAssetResourceType = image.isVideo ? .video : .photo
         let filename = image.name
         let location = geotagging ? locationLog.location(near: image.date) : nil
@@ -789,7 +865,13 @@ final class CameraModel {
             let request = PHAssetCreationRequest.forAsset()
             let options = PHAssetResourceCreationOptions()
             options.originalFilename = filename
-            request.addResource(with: type, data: data, options: options)
+            switch source {
+            case .data(let data):
+                request.addResource(with: type, data: data, options: options)
+            case .file(let file, let move):
+                options.shouldMoveFile = move
+                request.addResource(with: type, fileURL: file, options: options)
+            }
             if let location { request.location = location }
         }
         if let location {

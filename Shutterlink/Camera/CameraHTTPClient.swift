@@ -64,17 +64,31 @@ struct LogEntry: Identifiable, Sendable {
     }
 }
 
-/// Serialises requests: the camera handles one command at a time.
+/// Serialises requests: the camera handles one command at a time. While card files are coming off
+/// the camera (and for a moment after each one, as the next starts), thumbnail requests wait, so a
+/// batch of downloads runs back to back instead of with thumbnails in between.
 actor SerialGate {
+    enum Lane { case normal, transfer, background }
+
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var transfers = 0
+    private var quietUntil = ContinuousClock.now
 
-    func acquire() async {
+    func acquire(_ lane: Lane = .normal) async {
+        if lane == .transfer { transfers += 1 }
+        while lane == .background, transfers > 0 || ContinuousClock.now < quietUntil, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
         if !busy { busy = true; return }
         await withCheckedContinuation { waiters.append($0) }
     }
 
-    func release() {
+    func release(_ lane: Lane = .normal) {
+        if lane == .transfer {
+            transfers -= 1
+            quietUntil = .now + .milliseconds(1500)
+        }
         if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
     }
 }
@@ -126,8 +140,11 @@ final class CameraHTTPClient: @unchecked Sendable {
         try await perform(using: urgentSession, method: "GET", path: Self.path(cgi, params), body: nil, timeout: 10, log: true)
     }
 
-    func get(_ cgi: String, _ params: [(String, String)] = [], timeout: TimeInterval = 10, log: Bool = true) async throws -> Data {
-        try await send(method: "GET", path: Self.path(cgi, params), body: nil, timeout: timeout, log: log)
+    /// `background` marks a request that can wait while card files are downloading (thumbnails).
+    func get(_ cgi: String, _ params: [(String, String)] = [], timeout: TimeInterval = 10, log: Bool = true,
+             background: Bool = false) async throws -> Data {
+        try await send(method: "GET", path: Self.path(cgi, params), body: nil, timeout: timeout, log: log,
+                       lane: background ? .background : .normal)
     }
 
     func post(_ cgi: String, _ params: [(String, String)], xml: String) async throws -> Data {
@@ -140,9 +157,24 @@ final class CameraHTTPClient: @unchecked Sendable {
     }
 
     /// GET an absolute URL (Panasonic serves photos from its UPnP server on another port).
-    func fetch(_ url: URL?, timeout: TimeInterval = 30, log: Bool = true) async throws -> Data {
+    func fetch(_ url: URL?, timeout: TimeInterval = 30, log: Bool = true, background: Bool = false) async throws -> Data {
         guard let url else { throw CameraError("The camera gave no address for this file.") }
-        return try await send(method: "GET", path: url.absoluteString, body: nil, timeout: timeout, log: log)
+        return try await send(method: "GET", path: url.absoluteString, body: nil, timeout: timeout, log: log,
+                              lane: background ? .background : .normal)
+    }
+
+    /// A card file streamed straight to `destination` (replacing anything there) instead of held in
+    /// memory: a path on the camera (/DCIM/100OLYMP/P1010001.ORF) or an absolute URL (LUMIX, Sony).
+    /// `timeout` is how long the camera may go quiet, not how long the whole file may take.
+    func downloadFile(_ path: String, to destination: URL, timeout: TimeInterval = 180) async throws {
+        await gate.acquire(.transfer)
+        do {
+            try await performDownload(path: path, to: destination, timeout: timeout)
+            await gate.release(.transfer)
+        } catch {
+            await gate.release(.transfer)
+            throw error
+        }
     }
 
     /// POST a SOAP request (UPnP ContentDirectory).
@@ -153,7 +185,7 @@ final class CameraHTTPClient: @unchecked Sendable {
 
     /// Any method, path (or absolute URL) and body, e.g. Canon CCAPI's JSON PUTs and Sony's JSON-RPC.
     func request(_ method: String, _ path: String, json: Any? = nil, timeout: TimeInterval = 10,
-                 log: Bool = true, urgent: Bool = false) async throws -> Data {
+                 log: Bool = true, urgent: Bool = false, background: Bool = false) async throws -> Data {
         var body: Data?
         var headers: [String: String] = [:]
         if let json {
@@ -162,7 +194,8 @@ final class CameraHTTPClient: @unchecked Sendable {
         }
         return try await urgent
             ? perform(using: urgentSession, method: method, path: path, body: body, timeout: timeout, log: log, headers: headers)
-            : send(method: method, path: path, body: body, timeout: timeout, log: log, headers: headers)
+            : send(method: method, path: path, body: body, timeout: timeout, log: log, headers: headers,
+                   lane: background ? .background : .normal)
     }
 
     /// Like `request`, decoding a JSON object reply ([:] for an empty body).
@@ -181,22 +214,54 @@ final class CameraHTTPClient: @unchecked Sendable {
     }
 
     private func send(method: String, path: String, body: Data?, timeout: TimeInterval, log: Bool,
-                      headers: [String: String] = [:]) async throws -> Data {
-        await gate.acquire()
+                      headers: [String: String] = [:], lane: SerialGate.Lane = .normal) async throws -> Data {
+        await gate.acquire(lane)
         do {
             let data = try await perform(using: session, method: method, path: path, body: body, timeout: timeout,
                                          log: log, headers: headers)
-            await gate.release()
+            await gate.release(lane)
             return data
         } catch {
-            await gate.release()
+            await gate.release(lane)
             throw error
         }
     }
 
-    private func perform(using session: URLSession, method: String, path: String, body: Data?,
-                         timeout: TimeInterval, log: Bool, headers: [String: String] = [:]) async throws -> Data {
+    private func performDownload(path: String, to destination: URL, timeout: TimeInterval) async throws {
         try Task.checkCancellation()
+        let request = try makeRequest(method: "GET", path: path, body: nil, timeout: timeout, headers: [:])
+        let started = Date()
+        let temporary: URL
+        let response: URLResponse
+        do {
+            (temporary, response) = try await session.download(for: request, delegate: NoRedirects.shared)
+        } catch {
+            debugLog("GET \(request.url?.absoluteString ?? path) FAILED after \(Self.ms(since: started)) ms: \(error)")
+            onLog?(LogEntry(date: started, method: "GET", path: path, status: nil,
+                            millis: Self.ms(since: started), summary: error.localizedDescription))
+            throw error
+        }
+        let fm = FileManager.default
+        let size = (try? fm.attributesOfItem(atPath: temporary.path)[.size] as? Int) ?? 0
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let millis = Self.ms(since: started)
+        let speed = size > 1_000_000 && millis > 0
+            ? String(format: " · %.1f MB/s", Double(size) / 1_000_000 / (Double(millis) / 1000)) : ""
+        let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? ""
+        debugLog("GET \(request.url?.absoluteString ?? path) → \(status) (\(millis) ms, \(size) bytes to a file\(speed))")
+        onLog?(LogEntry(date: started, method: "GET", path: path, status: status, millis: millis,
+                        summary: "\(type) · \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))\(speed)"))
+        guard allowedStatus.contains(status) else {
+            let body = (try? Data(contentsOf: temporary)).map { String(decoding: $0.prefix(600), as: UTF8.self) } ?? ""
+            try? fm.removeItem(at: temporary)
+            throw CameraHTTPError(status: status, path: path, body: body)
+        }
+        try? fm.removeItem(at: destination)
+        try fm.moveItem(at: temporary, to: destination)
+    }
+
+    private func makeRequest(method: String, path: String, body: Data?, timeout: TimeInterval,
+                             headers: [String: String]) throws -> URLRequest {
         let address = path.hasPrefix("http") ? path : "http://\(host)\(path)"
         guard let url = URL(string: address) else { throw CameraError("Bad camera address: \(host)") }
         guard let target = url.host(), NetworkInfo.isLocal(target) else {
@@ -213,7 +278,14 @@ final class CameraHTTPClient: @unchecked Sendable {
             for (field, value) in extraHeaders { request.setValue(value, forHTTPHeaderField: field) }
         }
         for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
+        return request
+    }
 
+    private func perform(using session: URLSession, method: String, path: String, body: Data?,
+                         timeout: TimeInterval, log: Bool, headers: [String: String] = [:]) async throws -> Data {
+        try Task.checkCancellation()
+        let request = try makeRequest(method: method, path: path, body: body, timeout: timeout, headers: headers)
+        let url = request.url!
         let started = Date()
         let data: Data
         let response: URLResponse

@@ -534,4 +534,8 @@ final class SonyDriver: CameraDriver {
     func thumbnail(for image: CameraImage) async -> UIImage? { await client.thumbnail(for: image) }
     func preview(for image: CameraImage) async throws -> UIImage { try await client.preview(for: image) }
     func downloadOriginal(_ image: CameraImage) async throws -> Data { try await client.fetch(image.urls?.original, timeout: 300) }
+    func downloadOriginal(_ image: CameraImage, to file: URL) async throws {
+        guard let url = image.urls?.original else { throw CameraError("The camera gave no address for this file.") }
+        try await client.downloadFile(url.absoluteString, to: file, timeout: 300)
+    }
 }

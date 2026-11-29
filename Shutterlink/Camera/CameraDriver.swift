@@ -93,9 +93,16 @@ protocol CameraDriver: AnyObject {
     func thumbnail(for image: CameraImage) async -> UIImage?
     func preview(for image: CameraImage) async throws -> UIImage
     func downloadOriginal(_ image: CameraImage) async throws -> Data
+    /// The original streamed to `file` rather than held in memory (cameras that serve files over HTTP).
+    func downloadOriginal(_ image: CameraImage, to file: URL) async throws
 }
 
 extension CameraDriver {
+    /// Cameras without a streamed download (Nikon's PTP/IP) fetch the file into memory, then write it.
+    func downloadOriginal(_ image: CameraImage, to file: URL) async throws {
+        try await downloadOriginal(image).write(to: file)
+    }
+
     func disconnect() async {}
     func teardown() {}
     func powerOff() async {}
@@ -234,7 +241,8 @@ extension CameraModel {
 extension CameraHTTPClient {
     func thumbnail(for image: CameraImage) async -> UIImage? {
         let urls = image.urls
-        return (try? await fetch(urls?.thumbnail ?? urls?.preview ?? urls?.original, log: false)).flatMap { UIImage(data: $0) }
+        return (try? await fetch(urls?.thumbnail ?? urls?.preview ?? urls?.original, log: false, background: true))
+            .flatMap { UIImage(data: $0) }
     }
 
     func preview(for image: CameraImage) async throws -> UIImage {

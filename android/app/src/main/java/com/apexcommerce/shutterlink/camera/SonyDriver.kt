@@ -453,6 +453,9 @@ class SonyDriver(private val camera: CameraModel) : CameraDriver {
     override suspend fun thumbnail(image: CameraImage): Bitmap? = client.fetchThumbnail(image)
     override suspend fun preview(image: CameraImage): Bitmap = client.fetchPreview(image)
     override suspend fun downloadOriginal(image: CameraImage): ByteArray = client.fetch(image.urls?.original, timeout = 300.0)
+    override suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
+        client.downloadTo(image.urls?.original, out)
+    }
 
     companion object {
         /** Bodies from about 2020 on, which moved to Creators' App and may not offer the older remote API. */

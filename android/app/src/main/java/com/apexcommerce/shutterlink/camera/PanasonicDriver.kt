@@ -872,6 +872,9 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
     override suspend fun thumbnail(image: CameraImage): Bitmap? = client.fetchThumbnail(image)
     override suspend fun preview(image: CameraImage): Bitmap = client.fetchPreview(image)
     override suspend fun downloadOriginal(image: CameraImage): ByteArray = client.fetch(image.urls?.original, timeout = 300.0)
+    override suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
+        client.downloadTo(image.urls?.original, out)
+    }
 
     /** Finds the ContentDirectory control URL from the camera's UPnP device description. */
     private suspend fun contentDirectoryUrl(): String {

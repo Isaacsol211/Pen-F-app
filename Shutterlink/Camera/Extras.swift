@@ -339,27 +339,34 @@ extension CameraModel {
                 let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 photosAllowed = access == .authorized || access == .limited
             }
+            // Each RAW is stored while the next one comes off the camera.
+            let results = await self.transfer(raws, willStart: { index in
+                self.rawImport?.current = raws[index].name
+                self.rawImport?.done = index
+            }) { file, raw -> RawDestination in
+                if let folder {
+                    try Self.save(fileAt: file, name: raw.name, in: folder)
+                    return .folder
+                }
+                // A copy for Photos, so the file is still here for Files if Photos won't take it.
+                if photosAllowed, let didTag = try? await self.addToPhotos(fileAt: file, for: raw, move: false) {
+                    return .photos(geotagged: didTag)
+                }
+                try Self.saveToFiles(fileAt: file, name: raw.name)
+                return .files
+            }
             var toPhotos = 0, toFiles = 0, toFolder = 0, failed = 0, tagged = 0
-            for raw in raws {
-                if Task.isCancelled { break }
-                self.rawImport?.current = raw.name
-                do {
-                    let data = try await self.downloadOriginal(raw)
-                    if let folder {
-                        try Self.save(data, name: raw.name, in: folder)
-                        toFolder += 1
-                    } else if photosAllowed, let didTag = try? await self.addToPhotos(data, for: raw) {
-                        toPhotos += 1
-                        if didTag { tagged += 1 }
-                    } else {
-                        try Self.saveToFiles(data, name: raw.name)
-                        toFiles += 1
-                    }
-                } catch {
+            for (raw, result) in zip(raws, results) {
+                switch result {
+                case .success(.photos(let geotagged)):
+                    toPhotos += 1
+                    if geotagged { tagged += 1 }
+                case .success(.files): toFiles += 1
+                case .success(.folder): toFolder += 1
+                case .failure(let error):
                     debugLog("RAW download \(raw.name): \(error.localizedDescription)")
                     failed += 1
                 }
-                self.rawImport?.done += 1
             }
             var parts: [String] = []
             if toPhotos > 0 { parts.append("\(toPhotos) to Photos\(tagged > 0 ? " (\(tagged) geotagged)" : "")") }
@@ -409,5 +416,37 @@ extension CameraModel {
             .appendingPathComponent("RAW", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try data.write(to: folder.appendingPathComponent(safeFileName(name)), options: .atomic)
+    }
+
+    /// Where a starred RAW went.
+    enum RawDestination: Sendable {
+        case photos(geotagged: Bool), files, folder
+    }
+
+    /// `save(_:name:in:)` for a downloaded file, which is moved rather than copied.
+    static func save(fileAt file: URL, name: String, in folder: URL) throws {
+        let fm = FileManager.default
+        let size = (try? fm.attributesOfItem(atPath: file.path)[.size] as? Int) ?? -1
+        let name = safeFileName(name)
+        var target = folder.appendingPathComponent(name)
+        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        var n = 2
+        while fm.fileExists(atPath: target.path) {
+            // The same file saved before: nothing to do.
+            if let existing = (try? fm.attributesOfItem(atPath: target.path))?[.size] as? Int, existing == size { return }
+            target = folder.appendingPathComponent("\(base) \(n)").appendingPathExtension(ext)
+            n += 1
+        }
+        try fm.moveItem(at: file, to: target)
+    }
+
+    /// `saveToFiles(_:name:)` for a downloaded file, which is moved rather than copied.
+    static func saveToFiles(fileAt file: URL, name: String) throws {
+        let fm = FileManager.default
+        let folder = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("RAW", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = folder.appendingPathComponent(safeFileName(name))
+        try? fm.removeItem(at: target)
+        try fm.moveItem(at: file, to: target)
     }
 }
