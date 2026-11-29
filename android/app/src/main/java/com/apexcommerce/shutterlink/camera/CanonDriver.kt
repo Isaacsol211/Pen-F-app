@@ -354,6 +354,12 @@ class CanonDriver(private val camera: CameraModel) : CameraDriver {
         client.downloadTo(image.path, out)
     }
 
+    /** kind=display: a screen-sized JPEG, for RAW and HEIF files too. */
+    override fun canMakeQuickCopy(image: CameraImage): Boolean = !image.isVideo
+    override suspend fun downloadQuickCopy(image: CameraImage, out: java.io.OutputStream) {
+        client.downloadTo(image.path + "?kind=display", out)
+    }
+
     companion object {
         private val SETTINGS: List<Pair<String, String>> = listOf(
             "takemode" to "shootingmodedial", "takemode" to "shootingmode", "focalvalue" to "av",

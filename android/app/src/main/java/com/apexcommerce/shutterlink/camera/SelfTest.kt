@@ -186,13 +186,27 @@ object DriverSelfTest {
                 val matches = sizes.zip(listed).all { (got, want) -> got > 0 && (want <= 0 || got == want) }
                 check("download streamed", matches, "${batch.map { it.name }} sizes $sizes listed $listed")
             }
+            // The Save panel's Quick: the camera's smaller JPEG, where it has one.
+            camera.images.firstOrNull { it.fileExtension in setOf("JPG", "JPEG") }
+                ?.takeIf { camera.driver?.canMakeQuickCopy(it) == true }?.let { photo ->
+                    val result = runCatching {
+                        val out = java.io.ByteArrayOutputStream()
+                        camera.driver!!.downloadQuickCopy(photo, out)
+                        out.toByteArray()
+                    }
+                    val data = result.getOrNull() ?: ByteArray(0)
+                    val jpeg = data.size > 3 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte()
+                    check("quick copy", jpeg, "${photo.name} → ${data.size} bytes ${result.exceptionOrNull()?.message ?: ""}")
+                }
             camera.closeGallery()
             waitFor(8.0) { camera.liveViewRunning && camera.fps > 2 }
             check("live view after card", camera.liveViewRunning && camera.fps > 0, "fps=${camera.fps}")
         }
         camera.changeAutoSave(autoSaveWas)
 
-        // After 5 s of live view the Request log has a LIVE line with the frame rates.
+        // After 5 s of live view the Request log has a LIVE line with the frame rates. The card's
+        // downloads can push an earlier one out of the log (it keeps 400 lines), so wait for the next.
+        waitFor(8.0) { camera.log.any { it.note && it.method == "LIVE" } }
         val live = camera.log.lastOrNull { it.note && it.method == "LIVE" }
         check("live view log", live != null, live?.path ?: "no LIVE line")
 

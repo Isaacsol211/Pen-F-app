@@ -95,12 +95,22 @@ protocol CameraDriver: AnyObject {
     func downloadOriginal(_ image: CameraImage) async throws -> Data
     /// The original streamed to `file` rather than held in memory (cameras that serve files over HTTP).
     func downloadOriginal(_ image: CameraImage, to file: URL) async throws
+    /// Whether the camera can send a smaller JPEG of this file (about 2,000 px) for a quick save.
+    func canMakeQuickCopy(of image: CameraImage) -> Bool
+    /// That smaller JPEG, streamed to `file`.
+    func downloadQuickCopy(_ image: CameraImage, to file: URL) async throws
 }
 
 extension CameraDriver {
     /// Cameras without a streamed download (Nikon's PTP/IP) fetch the file into memory, then write it.
     func downloadOriginal(_ image: CameraImage, to file: URL) async throws {
         try await downloadOriginal(image).write(to: file)
+    }
+
+    /// Cameras that only send full-size files (Nikon's PTP/IP).
+    func canMakeQuickCopy(of image: CameraImage) -> Bool { false }
+    func downloadQuickCopy(_ image: CameraImage, to file: URL) async throws {
+        throw CameraError("This camera only sends full-size files over Wi-Fi.")
     }
 
     func disconnect() async {}

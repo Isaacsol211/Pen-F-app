@@ -400,4 +400,17 @@ final class OlympusDriver: CameraDriver {
     func downloadOriginal(_ image: CameraImage, to file: URL) async throws {
         try await client.downloadFile(image.path, to: file)
     }
+
+    /// The camera resizes JPEGs itself (get_resizeimg), as OI.Share's smaller import sizes do.
+    func canMakeQuickCopy(of image: CameraImage) -> Bool { ["JPG", "JPEG"].contains(image.fileExtension) }
+    func downloadQuickCopy(_ image: CameraImage, to file: URL) async throws {
+        do {
+            try await client.downloadFile(CameraHTTPClient.path("get_resizeimg", [("DIR", image.path), ("size", "2048")]),
+                                          to: file, timeout: 60)
+        } catch is CameraHTTPError {
+            // Older bodies may stop at 1600 px.
+            try await client.downloadFile(CameraHTTPClient.path("get_resizeimg", [("DIR", image.path), ("size", "1600")]),
+                                          to: file, timeout: 60)
+        }
+    }
 }

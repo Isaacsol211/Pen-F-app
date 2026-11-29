@@ -433,4 +433,10 @@ final class CanonDriver: CameraDriver {
     func downloadOriginal(_ image: CameraImage, to file: URL) async throws {
         try await client.downloadFile(image.path, to: file, timeout: 300)
     }
+
+    /// kind=display: a screen-sized JPEG, for RAW and HEIF files too.
+    func canMakeQuickCopy(of image: CameraImage) -> Bool { !image.isVideo }
+    func downloadQuickCopy(_ image: CameraImage, to file: URL) async throws {
+        try await client.downloadFile(image.path + "?kind=display", to: file, timeout: 60)
+    }
 }

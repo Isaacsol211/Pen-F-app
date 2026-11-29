@@ -101,10 +101,80 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
                     newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 
+/// Bytes coming off the camera, counted as they arrive, for the live download speed.
+final class TransferMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var total = 0
+
+    func add(_ bytes: Int) { lock.withLock { total += bytes } }
+    var bytes: Int { lock.withLock { total } }
+}
+
+/// Writes a download into its file as it arrives and counts it; refuses redirects like `NoRedirects`.
+private final class FileSink: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    let handle: FileHandle
+    let meter: TransferMeter?
+    let allowedStatus: ClosedRange<Int>
+    var finished: CheckedContinuation<Void, Error>?
+    private(set) var status = 0
+    private(set) var type = ""
+    private(set) var written = 0
+    private(set) var errorBody = Data()
+    private var writeError: Error?
+
+    init(handle: FileHandle, meter: TransferMeter?, allowedStatus: ClosedRange<Int>) {
+        self.handle = handle
+        self.meter = meter
+        self.allowedStatus = allowedStatus
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let http = response as? HTTPURLResponse
+        status = http?.statusCode ?? 0
+        type = http?.value(forHTTPHeaderField: "Content-Type") ?? ""
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard allowedStatus.contains(status) else {
+            if errorBody.count < 600 { errorBody.append(data.prefix(600 - errorBody.count)) }
+            return
+        }
+        do {
+            try handle.write(contentsOf: data)
+            written += data.count
+            meter?.add(data.count)
+        } catch {
+            writeError = error
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let continuation = finished
+        finished = nil
+        if let writeError {
+            continuation?.resume(throwing: writeError)
+        } else if let error {
+            continuation?.resume(throwing: error)
+        } else {
+            continuation?.resume()
+        }
+    }
+}
+
 final class CameraHTTPClient: @unchecked Sendable {
     let host: String
     let userAgent: String
     var onLog: (@Sendable (LogEntry) -> Void)?
+    /// Counts the bytes of card files as they download (the camera's live speed).
+    var meter: TransferMeter?
 
     private let session: URLSession
     /// Separate connection that skips the queue, for stopping a running exposure.
@@ -230,34 +300,48 @@ final class CameraHTTPClient: @unchecked Sendable {
     private func performDownload(path: String, to destination: URL, timeout: TimeInterval) async throws {
         try Task.checkCancellation()
         let request = try makeRequest(method: "GET", path: path, body: nil, timeout: timeout, headers: [:])
+        let fm = FileManager.default
+        try? fm.removeItem(at: destination)
+        guard fm.createFile(atPath: destination.path, contents: nil),
+              let handle = try? FileHandle(forWritingTo: destination) else {
+            throw CameraError("Couldn't make a file to download \(path) into.")
+        }
+        // A data task on the command session (the same connection to the camera), written to the file
+        // as it arrives so the speed meter sees every chunk.
+        let sink = FileSink(handle: handle, meter: meter, allowedStatus: allowedStatus)
+        let task = session.dataTask(with: request)
+        task.delegate = sink
         let started = Date()
-        let temporary: URL
-        let response: URLResponse
         do {
-            (temporary, response) = try await session.download(for: request, delegate: NoRedirects.shared)
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (finished: CheckedContinuation<Void, Error>) in
+                    sink.finished = finished
+                    task.resume()
+                }
+            } onCancel: {
+                task.cancel()
+            }
         } catch {
-            debugLog("GET \(request.url?.absoluteString ?? path) FAILED after \(Self.ms(since: started)) ms: \(error)")
+            try? handle.close()
+            try? fm.removeItem(at: destination)
+            debugLog("GET \(request.url?.absoluteString ?? path) FAILED after \(Self.ms(since: started)) ms (\(sink.written) bytes): \(error)")
             onLog?(LogEntry(date: started, method: "GET", path: path, status: nil,
                             millis: Self.ms(since: started), summary: error.localizedDescription))
             throw error
         }
-        let fm = FileManager.default
-        let size = (try? fm.attributesOfItem(atPath: temporary.path)[.size] as? Int) ?? 0
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        try? handle.close()
+        let size = sink.written
+        let status = sink.status
         let millis = Self.ms(since: started)
         let speed = size > 1_000_000 && millis > 0
             ? String(format: " · %.1f MB/s", Double(size) / 1_000_000 / (Double(millis) / 1000)) : ""
-        let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? ""
         debugLog("GET \(request.url?.absoluteString ?? path) → \(status) (\(millis) ms, \(size) bytes to a file\(speed))")
         onLog?(LogEntry(date: started, method: "GET", path: path, status: status, millis: millis,
-                        summary: "\(type) · \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))\(speed)"))
+                        summary: "\(sink.type) · \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))\(speed)"))
         guard allowedStatus.contains(status) else {
-            let body = (try? Data(contentsOf: temporary)).map { String(decoding: $0.prefix(600), as: UTF8.self) } ?? ""
-            try? fm.removeItem(at: temporary)
-            throw CameraHTTPError(status: status, path: path, body: body)
+            try? fm.removeItem(at: destination)
+            throw CameraHTTPError(status: status, path: path, body: String(decoding: sink.errorBody, as: UTF8.self))
         }
-        try? fm.removeItem(at: destination)
-        try fm.moveItem(at: temporary, to: destination)
     }
 
     private func makeRequest(method: String, path: String, body: Data?, timeout: TimeInterval,

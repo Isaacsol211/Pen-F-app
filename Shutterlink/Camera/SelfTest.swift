@@ -243,6 +243,18 @@ enum DriverSelfTest {
                 check("download to files", results.count == batch.count && matches,
                       "\(batch.map(\.name)) sizes \(sizes) listed \(expected)")
             }
+            // The Save panel's Quick: the camera's smaller JPEG, where it has one.
+            if let photo = camera.images.first(where: { ["JPG", "JPEG"].contains($0.fileExtension) }),
+               camera.driver?.canMakeQuickCopy(of: photo) == true {
+                do {
+                    let file = try await camera.downloadToFile(SaveItem(image: photo, quick: true))
+                    let data = (try? Data(contentsOf: file)) ?? Data()
+                    try? FileManager.default.removeItem(at: file)
+                    check("quick copy", CameraModel.isPhotoFile(data), "\(photo.name) → \(data.count) bytes")
+                } catch {
+                    check("quick copy", false, "\(photo.name): \(error.localizedDescription)")
+                }
+            }
             await camera.closeGallery()
             await wait(8) { camera.liveViewRunning && camera.fps > 2 }
             check("live view after card", camera.liveViewRunning && camera.fps > 0, "fps=\(camera.fps)")

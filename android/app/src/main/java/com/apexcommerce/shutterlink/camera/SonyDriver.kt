@@ -456,6 +456,10 @@ class SonyDriver(private val camera: CameraModel) : CameraDriver {
     override suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
         client.downloadTo(image.urls?.original, out)
     }
+    override fun canMakeQuickCopy(image: CameraImage): Boolean = image.urls?.quick != null
+    override suspend fun downloadQuickCopy(image: CameraImage, out: java.io.OutputStream) {
+        client.downloadTo(image.urls?.quick, out)
+    }
 
     companion object {
         /** Bodies from about 2020 on, which moved to Creators' App and may not offer the older remote API. */
@@ -537,7 +541,8 @@ class SonyDriver(private val camera: CameraModel) : CameraDriver {
             return originals.mapNotNull { original ->
                 val name = original.opt("fileName") as? String ?: return@mapNotNull null
                 val url = original.opt("url") as? String ?: return@mapNotNull null
-                CameraImage("SONY", name, 0, 0, date, MediaUrls(thumb, large ?: thumb, url))
+                // largeUrl is the "2M" copy Sony's own app sends by default.
+                CameraImage("SONY", name, 0, 0, date, MediaUrls(thumb, large ?: thumb, url, quick = content.opt("largeUrl") as? String))
             }
         }
     }

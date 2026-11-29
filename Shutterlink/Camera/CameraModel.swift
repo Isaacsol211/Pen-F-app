@@ -42,6 +42,8 @@ struct MediaURLs: Hashable {
     var thumbnail: URL?
     var preview: URL?
     var original: URL
+    /// A smaller JPEG the camera serves (about 2,000 px), for quick saves; nil when it has none.
+    var quick: URL? = nil
 }
 
 struct CameraImage: Identifiable, Hashable {
@@ -216,6 +218,12 @@ final class CameraModel {
         didSet { UserDefaults.standard.set(Array(starred), forKey: "stars") }
     }
     var rawImport: RawImportProgress?
+    /// Bytes coming off the camera, counted as they arrive (all of this camera's HTTP clients share it).
+    @ObservationIgnored let transferMeter = TransferMeter()
+    /// The speed right now while files download (bytes per second), nil when nothing is downloading.
+    var liveTransferRate: Double?
+    /// The average speed of the last batch, for estimating how long the next one will take.
+    var measuredTransferRate: Double?
     @ObservationIgnored var rawImportTask: Task<Void, Never>?
 
     // MARK: Camera Wi-Fi and auto-save (CameraWiFi.swift, AutoSave.swift)
@@ -322,6 +330,7 @@ final class CameraModel {
         client.onLog = { [weak self] entry in
             Task { @MainActor in self?.appendLog(entry) }
         }
+        client.meter = transferMeter
         return client
     }
 
@@ -771,16 +780,31 @@ final class CameraModel {
     /// The original streamed into a temporary file of its own instead of held in memory (a 60 MB RAW
     /// would otherwise sit in memory more than once). The caller owns the file and deletes it.
     func downloadOriginalToFile(_ image: CameraImage) async throws -> URL {
+        try await downloadToFile(SaveItem(image: image, quick: false))
+    }
+
+    /// The original, or with `item.quick` the camera's smaller JPEG, in a temporary file of its own.
+    func downloadToFile(_ item: SaveItem) async throws -> URL {
         guard let driver else { throw CameraError("Not connected.") }
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent("Card downloads", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(image.fileExtension.lowercased())
+        let ext = item.quick ? "jpg" : item.image.fileExtension.lowercased()
+        let file = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        let counted = transferMeter.bytes
         do {
-            try await driver.downloadOriginal(image, to: file)
+            if item.quick {
+                try await driver.downloadQuickCopy(item.image, to: file)
+            } else {
+                try await driver.downloadOriginal(item.image, to: file)
+            }
         } catch {
             try? fm.removeItem(at: file)
             throw error
+        }
+        // Cameras that don't stream (Nikon) count the whole file when it's in.
+        if transferMeter.bytes == counted, let size = (try? fm.attributesOfItem(atPath: file.path))?[.size] as? Int {
+            transferMeter.add(size)
         }
         return file
     }
@@ -791,14 +815,47 @@ final class CameraModel {
     /// fewer when the task is cancelled part way.
     func transfer<T: Sendable>(_ images: [CameraImage], willStart: (Int) -> Void = { _ in },
                                store: @escaping @MainActor (URL, CameraImage) async throws -> T) async -> [Result<T, Error>] {
+        await transfer(images.map { SaveItem(image: $0, quick: false) }, willStart: willStart) { file, item in
+            try await store(file, item.image)
+        }
+    }
+
+    /// `transfer` for originals and quick copies alike. While it runs, `liveTransferRate` follows the
+    /// download speed; afterwards `measuredTransferRate` holds the batch's average for estimates.
+    func transfer<T: Sendable>(_ items: [SaveItem], willStart: (Int) -> Void = { _ in },
+                               store: @escaping @MainActor (URL, SaveItem) async throws -> T) async -> [Result<T, Error>] {
+        let startBytes = transferMeter.bytes
+        let started = Date()
+        let sampler = Task { @MainActor [weak self] in
+            // Speed over the last two seconds, updated twice a second.
+            var samples: [(Date, Int)] = []
+            while !Task.isCancelled, let self {
+                samples.append((Date(), self.transferMeter.bytes))
+                samples.removeAll { Date().timeIntervalSince($0.0) > 2.2 }
+                if let first = samples.first, let last = samples.last, last.0.timeIntervalSince(first.0) > 0.4 {
+                    self.liveTransferRate = Double(last.1 - first.1) / last.0.timeIntervalSince(first.0)
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+        defer {
+            sampler.cancel()
+            liveTransferRate = nil
+            let bytes = transferMeter.bytes - startBytes
+            let seconds = Date().timeIntervalSince(started)
+            if bytes > 2_000_000, seconds > 0.5 {
+                measuredTransferRate = Double(bytes) / seconds
+                rememberTransferRate(Double(bytes) / seconds)
+            }
+        }
         var results: [Result<T, Error>] = []
         var storing: Task<Result<T, Error>, Never>?
-        for (index, image) in images.enumerated() {
+        for (index, item) in items.enumerated() {
             if Task.isCancelled { break }
             willStart(index)
             let file: URL
             do {
-                file = try await downloadOriginalToFile(image)
+                file = try await downloadToFile(item)
             } catch {
                 if let previous = storing { results.append(await previous.value); storing = nil }
                 results.append(.failure(error))
@@ -807,7 +864,7 @@ final class CameraModel {
             if let previous = storing { results.append(await previous.value) }
             storing = Task { @MainActor in
                 defer { try? FileManager.default.removeItem(at: file) }
-                do { return .success(try await store(file, image)) } catch { return .failure(error) }
+                do { return .success(try await store(file, item)) } catch { return .failure(error) }
             }
         }
         if let storing { results.append(await storing.value) }
@@ -836,8 +893,8 @@ final class CameraModel {
     /// The same from a file. With `move` Photos takes the file itself rather than a copy; pass false
     /// when the file is needed afterwards (Photos may refuse it).
     @discardableResult
-    func addToPhotos(fileAt file: URL, for image: CameraImage, move: Bool = true) async throws -> Bool {
-        try await addToPhotos(.file(file, move: move), for: image)
+    func addToPhotos(fileAt file: URL, for image: CameraImage, move: Bool = true, creationDate: Date? = nil) async throws -> Bool {
+        try await addToPhotos(.file(file, move: move), for: image, creationDate: creationDate)
     }
 
     /// Whether this iOS can read the image: its header gives a size (reading only the header).
@@ -852,7 +909,8 @@ final class CameraModel {
         case file(URL, move: Bool)
     }
 
-    private func addToPhotos(_ source: PhotoSource, for image: CameraImage) async throws -> Bool {
+    /// `creationDate` for files without the camera's own date inside (quick copies may lack it).
+    private func addToPhotos(_ source: PhotoSource, for image: CameraImage, creationDate: Date? = nil) async throws -> Bool {
         // Photos takes a file it can't read without complaint (it refuses the same bytes as data), so
         // check first: then a RAW this iOS can't open goes to Files instead of into Photos broken.
         if case .file(let file, _) = source, !image.isVideo, !Self.isReadableImage(file) {
@@ -873,6 +931,7 @@ final class CameraModel {
                 request.addResource(with: type, fileURL: file, options: options)
             }
             if let location { request.location = location }
+            if let creationDate { request.creationDate = creationDate }
         }
         if let location {
             debugLog("geotag \(filename): \(location.coordinate.latitude), \(location.coordinate.longitude)")

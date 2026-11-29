@@ -522,12 +522,14 @@ final class SonyDriver: CameraDriver {
         let originals = content["original"] as? [[String: Any]] ?? []
         let thumb = (content["thumbnailUrl"] as? String).flatMap(URL.init(string:))
         let large = ((content["largeUrl"] as? String) ?? (content["smallUrl"] as? String)).flatMap(URL.init(string:))
+        // "2M", as Sony's own app sends by default.
+        let quick = (content["largeUrl"] as? String).flatMap(URL.init(string:))
         let date = (item["createdTime"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) } ?? .distantPast
         return originals.compactMap { original in
             guard let name = original["fileName"] as? String,
                   let url = (original["url"] as? String).flatMap(URL.init(string:)) else { return nil }
             return CameraImage(directory: "SONY", name: name, size: 0, attributes: 0, date: date,
-                               urls: MediaURLs(thumbnail: thumb, preview: large ?? thumb, original: url))
+                               urls: MediaURLs(thumbnail: thumb, preview: large ?? thumb, original: url, quick: quick))
         }
     }
 
@@ -537,5 +539,10 @@ final class SonyDriver: CameraDriver {
     func downloadOriginal(_ image: CameraImage, to file: URL) async throws {
         guard let url = image.urls?.original else { throw CameraError("The camera gave no address for this file.") }
         try await client.downloadFile(url.absoluteString, to: file, timeout: 300)
+    }
+    func canMakeQuickCopy(of image: CameraImage) -> Bool { image.urls?.quick != nil }
+    func downloadQuickCopy(_ image: CameraImage, to file: URL) async throws {
+        guard let url = image.urls?.quick else { throw CameraError("The camera has no smaller copy of this file.") }
+        try await client.downloadFile(url.absoluteString, to: file, timeout: 60)
     }
 }

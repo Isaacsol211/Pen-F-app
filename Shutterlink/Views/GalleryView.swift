@@ -17,6 +17,8 @@ struct GalleryView: View {
     @State private var selecting = false
     @State private var picked: Set<CameraImage.ID> = []
     @State private var selectionProgress: (done: Int, total: Int)?
+    /// The photos the save panel is asking about.
+    @State private var saveChoices: [CameraImage]?
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 3)]
     /// Larger thumbnails where there's a large canvas to fill.
@@ -70,7 +72,21 @@ struct GalleryView: View {
                 .task { await camera.openGallery() }
             }
             .tint(Theme.text)
+            .dPanel(isPresented: Binding(get: { saveChoices != nil }, set: { if !$0 { saveChoices = nil } }),
+                    title: saveTitle) {
+                if let images = saveChoices {
+                    SaveChoices(images: images) { plan in
+                        withAnimation(Motion.shutter) { saveChoices = nil }
+                        save(plan)
+                    }
+                }
+            }
         }
+    }
+
+    private var saveTitle: String {
+        let count = Set((saveChoices ?? []).map { $0.directory + "/" + ($0.name as NSString).deletingPathExtension }).count
+        return count == 1 ? "Save 1 photo" : "Save \(count) photos"
     }
 
     /// The card's folders and thumbnails, or why there's nothing to show.
@@ -172,7 +188,7 @@ struct GalleryView: View {
     private func selectionRows(count: Int, busy: Bool, allPicked: Bool) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Text(busy ? "Saving \(selectionProgress!.done + 1) of \(selectionProgress!.total)…"
+                Text(busy ? "Saving \(selectionProgress!.done + 1) of \(selectionProgress!.total)\(camera.liveTransferRate.map { " · " + CameraModel.rateText($0) } ?? "…")"
                           : count == 0 ? "Tap photos to select them" : "\(count) selected")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.secondary)
@@ -191,11 +207,8 @@ struct GalleryView: View {
                 }
             }
             HStack(spacing: 8) {
-                Button("RAWs") { saveSelection(raws: true) }
-                    .buttonStyle(.surface)
-                    .disabled(count == 0 || busy || importing)
-                    .accessibilityLabel("Save the RAW files of the selected photos")
-                Button("Save to Photos") { saveSelection(raws: false) }
+                // Quick copies, full-size JPEGs or RAWs: the panel asks.
+                Button("Save…") { saveChoices = camera.images.filter { picked.contains($0.id) } }
                     .buttonStyle(.accent)
                     .disabled(count == 0 || busy || importing)
             }
@@ -205,12 +218,10 @@ struct GalleryView: View {
         .padding(.bottom, 4)
     }
 
-    /// Saves the ticked photos (or their RAW files) to Photos one by one, with the same per-photo
-    /// functions the viewer's Save and the starred RAWs use.
-    private func saveSelection(raws: Bool) {
-        let images = camera.images.filter { picked.contains($0.id) && !(raws && $0.isVideo) }
-        guard !images.isEmpty else { return }
-        selectionProgress = (0, images.count)
+    /// Saves the picked photos as the panel's choice, the next one downloading while the last goes in.
+    private func save(_ plan: SavePlan) {
+        guard plan.available else { return }
+        selectionProgress = (0, plan.items.count)
         Task {
             let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard access == .authorized || access == .limited else {
@@ -218,34 +229,9 @@ struct GalleryView: View {
                 selectionProgress = nil
                 return
             }
-            var targets: [CameraImage] = []
-            var withoutRAW = 0
-            for image in images {
-                if !raws {
-                    targets.append(image)
-                } else if let raw = camera.rawCompanion(of: image) {
-                    targets.append(raw)
-                } else {
-                    withoutRAW += 1
-                }
-            }
-            // Each file goes to Photos while the next one comes off the camera.
-            let results = await camera.transfer(targets, willStart: { selectionProgress = ($0, targets.count) }) { file, target in
-                try await camera.addToPhotos(fileAt: file, for: target)
-            }
-            var saved = 0, failed = 0
-            for (target, result) in zip(targets, results) {
-                switch result {
-                case .success: saved += 1
-                case .failure(let error):
-                    debugLog("save selection \(target.name): \(error.localizedDescription)")
-                    failed += 1
-                }
-            }
-            var message = saved > 0 ? "Saved \(saved) \(raws ? "RAW file" : "photo")\(saved == 1 ? "" : "s") to Photos." : "Nothing was saved."
-            if failed > 0 { message += " \(failed) couldn't be downloaded." }
-            if withoutRAW > 0 { message += " \(withoutRAW) \(withoutRAW == 1 ? "has" : "have") no RAW." }
-            camera.rawImport = RawImportProgress(done: saved, total: images.count, message: message)
+            let outcome = await camera.saveToPhotos(plan, willStart: { selectionProgress = ($0, plan.items.count) })
+            camera.rawImport = RawImportProgress(done: outcome.saved, total: plan.items.count,
+                                                 message: CameraModel.saveMessage(outcome, plan: plan))
             selectionProgress = nil
             withAnimation(.snappy) { selecting = false; picked = [] }
         }
@@ -609,6 +595,8 @@ private struct PhotoPage: View {
     @State private var loadError: String?
     @State private var saving = false
     @State private var saveMessage: String?
+    /// The save panel (Quick, full-size JPEG or RAW).
+    @State private var choosing = false
     /// Mac: the original, downloaded and waiting for the save panel.
     @State private var exportFile: OriginalFile?
     @State private var exporting = false
@@ -652,9 +640,18 @@ private struct PhotoPage: View {
                     .accessibilityLabel(camera.isStarred(image) ? "Remove star" : "Star")
                 }
                 Button {
-                    Task { await save() }
+                    choosing = true
                 } label: {
-                    if saving { ProgressView().tint(Theme.onAccent) } else { Text("Save") }
+                    if saving {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(Theme.onAccent)
+                            if let rate = camera.liveTransferRate {
+                                Text(CameraModel.rateText(rate)).contentTransition(.numericText())
+                            }
+                        }
+                    } else {
+                        Text("Save…")
+                    }
                 }
                 .buttonStyle(.accent)
                 .allowsHitTesting(!saving)
@@ -685,6 +682,12 @@ private struct PhotoPage: View {
             .padding(.bottom, 6)
             .animation(.smooth, value: saveMessage)
         }
+        .dPanel(isPresented: $choosing, title: "Save photo") {
+            SaveChoices(images: [image]) { plan in
+                withAnimation(Motion.shutter) { choosing = false }
+                Task { await save(plan) }
+            }
+        }
         .task {
             do { preview = try await camera.preview(for: image) } catch { loadError = error.localizedDescription }
         }
@@ -704,17 +707,19 @@ private struct PhotoPage: View {
     }
     #endif
 
-    private func save() async {
+    private func save(_ plan: SavePlan) async {
         saving = true
         saveMessage = nil
         defer { saving = false }
-        do {
-            let tagged = try await camera.saveOriginalToPhotos(image)
-            saveMessage = tagged ? "Saved the full-size original to Photos, with its location."
-                : "Saved the full-size original to Photos."
-        } catch {
-            saveMessage = error.localizedDescription
+        let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard access == .authorized || access == .limited else {
+            saveMessage = "Photos access is off. Turn it on in \(Platform.photosSettings)."
+            return
         }
+        let outcome = await camera.saveToPhotos(plan)
+        saveMessage = outcome.saved == 0 && !outcome.failures.isEmpty
+            ? outcome.failures[0].localizedDescription
+            : CameraModel.saveMessage(outcome, plan: plan)
     }
 }
 

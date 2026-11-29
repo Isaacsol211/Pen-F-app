@@ -104,6 +104,10 @@ import com.apexcommerce.shutterlink.camera.downloadStarredRaws
 import com.apexcommerce.shutterlink.camera.isStarred
 import com.apexcommerce.shutterlink.camera.rawCompanion
 import com.apexcommerce.shutterlink.camera.toggleStar
+import com.apexcommerce.shutterlink.camera.SavePlan
+import com.apexcommerce.shutterlink.camera.save
+import com.apexcommerce.shutterlink.camera.saveSummary
+import com.apexcommerce.shutterlink.camera.rateText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.launch
@@ -146,6 +150,8 @@ fun GalleryScreen(camera: CameraModel, onDone: () -> Unit) {
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectionProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // The photos the save panel is asking about.
+    var saveChoices by remember { mutableStateOf<List<CameraImage>?>(null) }
     // Out here so the grid keeps its place while a photo is open.
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) { camera.openGallery() }
@@ -166,50 +172,13 @@ fun GalleryScreen(camera: CameraModel, onDone: () -> Unit) {
         return
     }
 
-    /** Saves the ticked photos (or their RAW files) one by one, with the same per-photo save as the viewer's Save. */
-    fun saveSelection(raws: Boolean) {
-        val images = camera.images.filter { it.path in picked && !(raws && it.isVideo) }
-        if (images.isEmpty()) return
-        selectionProgress = 0 to images.size
+    /** Saves the ticked photos as the panel's choice, the next one downloading while the last goes in. */
+    fun saveSelection(plan: SavePlan) {
+        if (!plan.available) return
+        selectionProgress = 0 to plan.items.size
         scope.launch {
-            var saved = 0
-            var failed = 0
-            var withoutRaw = 0
-            // Each file finishes going into the gallery while the next one comes off the camera.
-            val finishing = mutableListOf<Deferred<String>>()
-            for ((index, image) in images.withIndex()) {
-                selectionProgress = index to images.size
-                val target = if (raws) camera.rawCompanion(image) else image
-                if (target == null) {
-                    withoutRaw++
-                } else {
-                    try {
-                        finishing += camera.startSavingOriginal(target)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        failed++
-                    }
-                }
-            }
-            for (file in finishing) {
-                try {
-                    file.await()
-                    saved++
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    failed++
-                }
-            }
-            var message = when {
-                saved == 0 -> "Nothing was saved."
-                raws -> "Saved $saved RAW file${if (saved == 1) "" else "s"} to Download ▸ Shutterlink ▸ RAW."
-                else -> "Saved $saved photo${if (saved == 1) "" else "s"} to the gallery."
-            }
-            if (failed > 0) message += " $failed couldn't be downloaded."
-            if (withoutRaw > 0) message += " $withoutRaw ${if (withoutRaw == 1) "has" else "have"} no RAW."
-            camera.rawImport = RawImportProgress(done = saved, total = images.size, message = message)
+            val outcome = camera.save(plan) { selectionProgress = it to plan.items.size }
+            camera.rawImport = RawImportProgress(done = outcome.saved, total = plan.items.size, message = saveSummary(outcome, plan))
             selectionProgress = null
             selecting = false
             picked = emptySet()
@@ -261,10 +230,15 @@ fun GalleryScreen(camera: CameraModel, onDone: () -> Unit) {
                     picked = if (allPicked) emptySet() else visible.map { it.path }.toSet()
                     feedback(Feedback.Moment.SELECT)
                 },
-                saveSelection = ::saveSelection,
+                askSave = { saveChoices = camera.images.filter { it.path in picked } },
             )
         }
         Toast(camera, Modifier.align(Alignment.TopCenter).padding(top = Theme.target))
+        val asking = saveChoices
+        val shots = asking?.distinctBy { it.directory + "/" + it.baseName }?.size ?: 0
+        BottomPanel(asking != null, { saveChoices = null }, title = if (shots == 1) "Save 1 photo" else "Save $shots photos") {
+            if (asking != null) SaveChoices(camera, asking) { plan -> saveChoices = null; saveSelection(plan) }
+        }
     }
 }
 
@@ -493,7 +467,7 @@ private fun GalleryBottomBar(
     setStarredOnly: (Boolean) -> Unit,
     startSelecting: () -> Unit,
     toggleAll: () -> Unit,
-    saveSelection: (raws: Boolean) -> Unit,
+    askSave: () -> Unit,
 ) {
     if (camera.rawImport == null && camera.images.isEmpty() && !selecting) return
     Column(Modifier.fillMaxWidth().background(Theme.background).drawBehind {
@@ -507,7 +481,8 @@ private fun GalleryBottomBar(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     when {
-                        selectionProgress != null -> "Saving ${selectionProgress.first + 1} of ${selectionProgress.second}…"
+                        selectionProgress != null -> "Saving ${selectionProgress.first + 1} of ${selectionProgress.second}" +
+                            (camera.liveTransferRate?.let { " · " + rateText(it) } ?: "…")
                         pickedCount == 0 -> "Tap photos to select them"
                         else -> "$pickedCount selected"
                     },
@@ -521,13 +496,10 @@ private fun GalleryBottomBar(
             }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SurfaceButton(onClick = { saveSelection(true) }, enabled = pickedCount > 0 && !busy && !importing,
-                    modifier = Modifier.semantics { contentDescription = "Save the RAW files of the selected photos" }) {
-                    Text("RAWs")
-                }
-                AccentButton(onClick = { saveSelection(false) }, enabled = pickedCount > 0 && !busy && !importing,
+                // Quick copies, full-size JPEGs or RAWs: the panel asks.
+                AccentButton(onClick = askSave, enabled = pickedCount > 0 && !busy && !importing,
                     modifier = Modifier.weight(1f)) {
-                    Text("Save to gallery", maxLines = 1)
+                    Text("Save…", maxLines = 1)
                 }
             }
         } else if (camera.images.isNotEmpty()) {
@@ -634,28 +606,25 @@ private fun PhotoPage(camera: CameraModel, image: CameraImage) {
     }
     var saving by remember { mutableStateOf(false) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
+    var choosing by remember { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val starred = camera.isStarred(image)
 
-    fun save() {
+    fun save(plan: SavePlan) {
         if (saving) return
         saving = true
         saveMessage = null
         scope.launch {
             try {
-                val where = camera.saveOriginal(image)
-                saveMessage = "Saved the full-size original to $where."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                saveMessage = e.message ?: "Couldn't save the photo."
+                saveMessage = saveSummary(camera.save(plan), plan)
             } finally {
                 saving = false
             }
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()
             .pointerInput(Unit) {
@@ -703,13 +672,21 @@ private fun PhotoPage(camera: CameraModel, image: CameraImage) {
                         tint = if (starred) Theme.accent else Theme.text)
                 }
             }
-            AccentButton(onClick = ::save, modifier = Modifier.fillMaxWidth()) {
-                if (saving) CircularProgressIndicator(Modifier.size(20.dp), color = Theme.onAccent, strokeWidth = 2.dp)
-                else Text("Save")
+            AccentButton(onClick = { if (!saving) choosing = true }, modifier = Modifier.fillMaxWidth()) {
+                if (saving) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = Theme.onAccent, strokeWidth = 2.dp)
+                    camera.liveTransferRate?.let { Text(rateText(it), Modifier.padding(start = 10.dp)) }
+                } else {
+                    Text("Save…")
+                }
             }
             saveMessage?.let {
                 Text(it, style = galleryText(13.sp), color = if (it.startsWith("Saved")) Theme.green else Theme.secondary)
             }
         }
+    }
+    BottomPanel(choosing, { choosing = false }, title = "Save photo") {
+        SaveChoices(camera, listOf(image)) { plan -> choosing = false; save(plan) }
+    }
     }
 }

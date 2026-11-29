@@ -888,6 +888,12 @@ final class PanasonicDriver: CameraDriver {
         guard let url = image.urls?.original else { throw CameraError("The camera gave no address for this file.") }
         try await client.downloadFile(url.absoluteString, to: file, timeout: 300)
     }
+    /// The camera's large preview (about 1,920 px), listed with each photo.
+    func canMakeQuickCopy(of image: CameraImage) -> Bool { image.urls?.quick != nil }
+    func downloadQuickCopy(_ image: CameraImage, to file: URL) async throws {
+        guard let url = image.urls?.quick else { throw CameraError("The camera has no smaller copy of this file.") }
+        try await client.downloadFile(url.absoluteString, to: file, timeout: 60)
+    }
 
     private var lumixHostIP: String { camera.connectionHost.split(separator: ":").first.map(String.init) ?? camera.connectionHost }
 
@@ -962,11 +968,11 @@ final class PanasonicDriver: CameraDriver {
         if let original {
             let ext = original.pathExtension.isEmpty ? "JPG" : original.pathExtension.uppercased()
             result.append(CameraImage(directory: "LUMIX", name: "\(title).\(ext)", size: size, attributes: 0, date: date,
-                                      urls: MediaURLs(thumbnail: thumb, preview: large ?? thumb, original: original)))
+                                      urls: MediaURLs(thumbnail: thumb, preview: large ?? thumb, original: original, quick: large)))
         }
         if let raw {
             result.append(CameraImage(directory: "LUMIX", name: "\(title).RW2", size: rawSize, attributes: 0, date: date,
-                                      urls: MediaURLs(thumbnail: thumb, preview: large ?? thumb, original: raw)))
+                                      urls: MediaURLs(thumbnail: thumb, preview: large ?? thumb, original: raw, quick: large)))
         }
         return result
     }

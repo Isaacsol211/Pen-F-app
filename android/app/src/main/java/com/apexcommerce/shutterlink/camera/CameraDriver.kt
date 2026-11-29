@@ -104,6 +104,12 @@ interface CameraDriver {
     suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
         out.write(downloadOriginal(image))
     }
+
+    /** Whether the camera can send a smaller JPEG of this file (about 2,000 px) for a quick save. */
+    fun canMakeQuickCopy(image: CameraImage): Boolean = false
+    /** That smaller JPEG, written into [out]. Cameras that only send full-size files (Nikon) can't. */
+    suspend fun downloadQuickCopy(image: CameraImage, out: java.io.OutputStream): Unit =
+        throw CameraException("This camera only sends full-size files over Wi-Fi.")
 }
 
 /** Shared helpers for drivers that map a camera's own values onto the app's spellings. */

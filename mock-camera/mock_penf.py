@@ -513,7 +513,8 @@ class Handler(QuietHandler):
             lines = ["VER_100"]
             for name, data, when in cam.images:
                 date, tm = fat_datetime(when)
-                lines.append(f"/DCIM/100OLYMP,{name},{len(data)},0,{date},{tm}")
+                size = max(len(data), FILE_MB * 1_000_000) if FILE_MB else len(data)
+                lines.append(f"/DCIM/100OLYMP,{name},{size},0,{date},{tm}")
             return self.reply(200, "\r\n".join(lines) + "\r\n", "text/plain")
         self.reply(404)
 

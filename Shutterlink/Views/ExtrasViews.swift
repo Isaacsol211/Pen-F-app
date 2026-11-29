@@ -527,7 +527,9 @@ struct RawImportBar: View {
                     ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                         .frame(width: 60)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("RAW \(min(progress.done + 1, progress.total)) of \(progress.total)").font(.footnote.weight(.semibold))
+                        Text("RAW \(min(progress.done + 1, progress.total)) of \(progress.total)\(camera.liveTransferRate.map { " · " + CameraModel.rateText($0) } ?? "")")
+                            .font(.footnote.weight(.semibold))
+                            .contentTransition(.numericText())
                         if let current = progress.current {
                             Text(current).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
                         }

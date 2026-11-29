@@ -131,6 +131,8 @@ class CameraHttpClient(
     /** Statuses that count as success (Canon CCAPI answers 200-204). */
     val allowedStatus: IntRange = 200..202,
     private val onLog: (LogEntry) -> Unit = {},
+    /** Counts the bytes of card files as they download (the camera's live speed). */
+    private val meter: java.util.concurrent.atomic.AtomicLong? = null,
 ) {
     private val client = Http.base.newBuilder().connectionPool(ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
     /** Separate connection that skips the queue, for stopping a running exposure. */
@@ -270,6 +272,7 @@ class CameraHttpClient(
                             if (n < 0) break
                             out.write(buffer, 0, n)
                             written += n
+                            meter?.addAndGet(n.toLong())
                         }
                     }
                 }

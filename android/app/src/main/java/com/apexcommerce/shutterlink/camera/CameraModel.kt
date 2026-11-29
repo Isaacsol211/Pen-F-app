@@ -224,6 +224,12 @@ class CameraModel private constructor(val context: Context) {
     /** Starred card files, keyed by name and size so a reused file name on a new card doesn't match. */
     var starred by mutableStateOf<Set<String>>(prefs.getStringSet("stars", emptySet())?.toSet() ?: emptySet())
     var rawImport by mutableStateOf<RawImportProgress?>(null)
+    /** Bytes coming off the camera, counted as they arrive (all of this camera's HTTP clients share it). */
+    val transferMeter = java.util.concurrent.atomic.AtomicLong(0)
+    /** The speed right now while files download (bytes per second), null when nothing is downloading. */
+    var liveTransferRate by mutableStateOf<Double?>(null)
+    /** The average speed of the last batch, for estimating how long the next one will take. */
+    var measuredTransferRate by mutableStateOf<Double?>(null)
     var rawImportJob: Job? = null
 
     // MARK: Request log
@@ -324,7 +330,7 @@ class CameraModel private constructor(val context: Context) {
 
     /** An HTTP client for the camera whose requests show up in the Request log. */
     fun makeHttpClient(userAgent: String, allowedStatus: IntRange = 200..202): CameraHttpClient =
-        CameraHttpClient(connectionHost, userAgent, allowedStatus) { entry -> scope.launch { appendLog(entry) } }
+        CameraHttpClient(connectionHost, userAgent, allowedStatus, { entry -> scope.launch { appendLog(entry) } }, transferMeter)
 
     /** Pixel size of the live-view frames actually arriving (the camera's AF coordinate space). */
     val frameSpace: Pair<Double, Double>
@@ -794,8 +800,28 @@ class CameraModel private constructor(val context: Context) {
      * `saveOriginal` for a batch: returns once the file is off the camera, so the next download can
      * start while the phone finishes this one; the result completes when it's in the gallery.
      */
-    suspend fun startSavingOriginal(image: CameraImage): kotlinx.coroutines.Deferred<String> = withTransferWifi {
-        MediaSaver.startSave(context, image) { out -> downloadOriginal(image, out) }
+    suspend fun startSavingOriginal(image: CameraImage): kotlinx.coroutines.Deferred<String> = startSaving(SaveItem(image, false))
+
+    /**
+     * Like `startSavingOriginal`, for the original or (with `item.quick`) the camera's smaller JPEG,
+     * which goes to the gallery as a JPEG of the same name.
+     */
+    suspend fun startSaving(item: SaveItem): kotlinx.coroutines.Deferred<String> = withTransferWifi {
+        val target = if (item.quick) item.image.copy(name = item.image.baseName + ".JPG") else item.image
+        val counted = transferMeter.get()
+        MediaSaver.startSave(context, target) { out ->
+            val driver = connectedDriver
+            val counting = CountingStream(out)
+            if (item.quick) driver.downloadQuickCopy(item.image, counting) else driver.downloadOriginal(item.image, counting)
+            // Cameras that don't stream (Nikon) count the whole file when it's in.
+            if (transferMeter.get() == counted) transferMeter.addAndGet(counting.count)
+        }
+    }
+
+    private class CountingStream(private val out: java.io.OutputStream) : java.io.FilterOutputStream(out) {
+        var count = 0L
+        override fun write(b: Int) { out.write(b); count++ }
+        override fun write(b: ByteArray, off: Int, len: Int) { out.write(b, off, len); count += len }
     }
 
     /**

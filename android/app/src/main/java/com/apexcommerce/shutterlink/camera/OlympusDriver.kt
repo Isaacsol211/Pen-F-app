@@ -353,4 +353,15 @@ class OlympusDriver(private val camera: CameraModel) : CameraDriver {
     override suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
         client.downloadTo(image.path, out)
     }
+
+    /** The camera resizes JPEGs itself (get_resizeimg), as OI.Share's smaller import sizes do. */
+    override fun canMakeQuickCopy(image: CameraImage): Boolean = image.fileExtension in setOf("JPG", "JPEG")
+    override suspend fun downloadQuickCopy(image: CameraImage, out: java.io.OutputStream) {
+        // Older bodies may stop at 1600 px; the error comes before any of the file, so nothing is written twice.
+        try {
+            client.downloadTo(CameraHttpClient.path("get_resizeimg", listOf("DIR" to image.path, "size" to "2048")), out)
+        } catch (e: CameraHttpException) {
+            client.downloadTo(CameraHttpClient.path("get_resizeimg", listOf("DIR" to image.path, "size" to "1600")), out)
+        }
+    }
 }

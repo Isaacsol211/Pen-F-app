@@ -27,6 +27,8 @@ data class MediaUrls(
     val thumbnail: String?,
     val preview: String?,
     val original: String,
+    /** A smaller JPEG the camera serves (about 2,000 px), for quick saves; null when it has none. */
+    val quick: String? = null,
 )
 
 data class CameraImage(

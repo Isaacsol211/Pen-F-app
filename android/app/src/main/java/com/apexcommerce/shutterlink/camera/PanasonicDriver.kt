@@ -875,6 +875,11 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
     override suspend fun downloadOriginal(image: CameraImage, out: java.io.OutputStream) {
         client.downloadTo(image.urls?.original, out)
     }
+    /** The camera's large preview (about 1,920 px), listed with each photo. */
+    override fun canMakeQuickCopy(image: CameraImage): Boolean = image.urls?.quick != null
+    override suspend fun downloadQuickCopy(image: CameraImage, out: java.io.OutputStream) {
+        client.downloadTo(image.urls?.quick, out)
+    }
 
     /** Finds the ContentDirectory control URL from the camera's UPnP device description. */
     private suspend fun contentDirectoryUrl(): String {
@@ -946,10 +951,10 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
         val result = mutableListOf<CameraImage>()
         original?.let {
             val ext = it.substringAfterLast('/').substringAfterLast('.', "").uppercase().ifEmpty { "JPG" }
-            result.add(CameraImage("LUMIX", "$title.$ext", size, 0, date, MediaUrls(thumb, large ?: thumb, it)))
+            result.add(CameraImage("LUMIX", "$title.$ext", size, 0, date, MediaUrls(thumb, large ?: thumb, it, quick = large)))
         }
         raw?.let {
-            result.add(CameraImage("LUMIX", "$title.RW2", rawSize, 0, date, MediaUrls(thumb, large ?: thumb, it)))
+            result.add(CameraImage("LUMIX", "$title.RW2", rawSize, 0, date, MediaUrls(thumb, large ?: thumb, it, quick = large)))
         }
         return result
     }
