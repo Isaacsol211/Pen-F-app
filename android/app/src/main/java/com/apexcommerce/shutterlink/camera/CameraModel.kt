@@ -185,6 +185,10 @@ class CameraModel private constructor(val context: Context) {
     var autoSavePending by mutableStateOf(0)
     var autoSavedCount by mutableStateOf(0)
     var autoSaveChain: Job? = null
+    /** More ▸ Color look: the LUT every JPEG saved to the gallery gets (see ColorLook.kt). */
+    val colorLooks by lazy { ColorLooks(context, prefs) }
+    /** More ▸ "Volume buttons take a picture" (see VolumeShutter.kt). */
+    var volumeShutter by mutableStateOf(prefs.getBoolean("volumeShutter", false))
     var sceneSuggestion by mutableStateOf<SceneSuggestion?>(null)
     /** What the last look saw (scene names), for the self-test. */
     var sceneSignals: SceneSignals? = null
@@ -816,12 +820,16 @@ class CameraModel private constructor(val context: Context) {
     suspend fun startSaving(item: SaveItem): kotlinx.coroutines.Deferred<String> = withTransferWifi {
         val target = if (item.quick) item.image.copy(name = item.image.baseName + ".JPG") else item.image
         val counted = transferMeter.get()
+        // A JPEG getting a colour look comes in whole first, then goes to the gallery with the look.
+        val look = colorLooks.selected != null && (item.quick || target.fileExtension in setOf("JPG", "JPEG"))
         MediaSaver.startSave(context, target) { out ->
             val driver = connectedDriver
-            val counting = CountingStream(out)
+            val buffer = if (look) java.io.ByteArrayOutputStream() else null
+            val counting = CountingStream(buffer ?: out)
             if (item.quick) driver.downloadQuickCopy(item.image, counting) else driver.downloadOriginal(item.image, counting)
             // Cameras that don't stream (Nikon) count the whole file when it's in.
             if (transferMeter.get() == counted) transferMeter.addAndGet(counting.count)
+            if (buffer != null) out.write(withColorLook(buffer.toByteArray(), target.name))
         }
     }
 

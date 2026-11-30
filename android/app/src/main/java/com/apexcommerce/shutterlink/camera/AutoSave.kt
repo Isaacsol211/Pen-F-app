@@ -36,7 +36,8 @@ fun CameraModel.autoSave(name: String, fetch: suspend () -> ByteArray) {
                 debugLog("auto-save $name: not a JPEG or HEIF (${data.size} bytes), skipped")
                 return@launch
             }
-            MediaSaver.save(context, data, CameraImage("", name, data.size.toLong(), 0, System.currentTimeMillis()))
+            val photo = withColorLook(data, name)
+            MediaSaver.save(context, photo, CameraImage("", name, photo.size.toLong(), 0, System.currentTimeMillis()))
             autoSavedCount += 1
             debugLog("auto-save $name: saved (${data.size / 1024} KB)")
             showToast("Saved to the gallery")

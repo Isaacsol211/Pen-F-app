@@ -1,6 +1,9 @@
 package com.apexcommerce.shutterlink.ui
 
 import androidx.activity.compose.BackHandler
+import com.apexcommerce.shutterlink.camera.changeVolumeShutter
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -498,6 +501,11 @@ private fun MoreSheet(
         MoreRow("Restart live view") { scope.launch { camera.restartLiveView() } }
         MoreToggle("Scene suggestions", camera.sceneAssistantOn) { camera.changeSceneAssistant(it) }
         MoreToggle("Save new photos to the gallery", camera.autoSaveNewPhotos) { camera.changeAutoSave(it) }
+        ColorLookRow(camera)
+        MoreToggle("Volume buttons take a picture", camera.volumeShutter) { camera.changeVolumeShutter(it) }
+        if (camera.volumeShutter) {
+            MoreNote("Either volume button is the shutter while the camera screen is open; hold it for a burst in continuous drive. A Bluetooth selfie remote works too.")
+        }
         Spacer(Modifier.height(14.dp))
         FeedbackSwitches()
         Spacer(Modifier.height(14.dp))
@@ -522,6 +530,51 @@ fun MoreRow(title: String, value: String? = null, valueColor: Color = Theme.seco
         Text(title, color = color, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         if (value != null) Text(value, color = valueColor, fontSize = 15.sp, maxLines = 1)
         if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Theme.tertiary)
+    }
+}
+
+@Composable
+fun MoreNote(text: String, color: Color = Theme.secondary) {
+    Text(text, color = color, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
+}
+
+/** More ▸ Color look: the LUT that JPEGs saved to the gallery get, importing `.cube` files and removing them. */
+@Composable
+private fun ColorLookRow(camera: CameraModel) {
+    val looks = camera.colorLooks
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    // `.cube` has no MIME type of its own, so any file can be picked; the import checks it's a LUT.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            importError = try {
+                looks.import(uri)
+                null
+            } catch (e: Exception) {
+                e.message ?: "Couldn't read that file."
+            }
+        }
+    }
+    Box {
+        MoreRow("Color look (LUT)", value = looks.selected ?: "None",
+            valueColor = if (looks.selected != null) Theme.accent else Theme.secondary, chevron = true) { open = true }
+        DropdownMenu(open, { open = false }, containerColor = Theme.surface) {
+            DropdownMenuItem({ Text("None", color = if (looks.selected == null) Theme.accent else Theme.text) },
+                { open = false; looks.select(null); importError = null })
+            looks.names.forEach { name ->
+                DropdownMenuItem({ Text(name, color = if (name == looks.selected) Theme.accent else Theme.text) },
+                    { open = false; looks.select(name); importError = null })
+            }
+            DropdownMenuItem({ Text("Import a .cube LUT…", color = Theme.text) }, { open = false; picker.launch(arrayOf("*/*")) })
+            looks.selected?.let { current ->
+                DropdownMenuItem({ Text("Remove “$current”", color = Theme.red) }, { open = false; looks.remove(current) })
+            }
+        }
+    }
+    when {
+        importError != null -> MoreNote(importError!!, Theme.red)
+        looks.selected != null -> MoreNote("JPEGs saved to the gallery get this look; RAW files and videos don't. The camera's own colors stay on its card.")
     }
 }
 

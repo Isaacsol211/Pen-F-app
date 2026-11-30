@@ -915,6 +915,30 @@ final class CameraModel {
         case file(URL, move: Bool)
     }
 
+    /// A photo with More ▸ Color look's LUT applied.
+    private struct AppliedLook: Sendable {
+        let name: String
+        let photo: Data
+    }
+
+    /// The photo with the chosen LUT, when there is one and the file is a JPEG or HEIF (a RAW's
+    /// quick copy is a JPEG too; RAW files themselves are left alone).
+    private func lookApplied(to source: PhotoSource, name: String) async -> AppliedLook? {
+        guard let lut = ColorLooks.shared.active else { return nil }
+        let original: Data? = switch source {
+        case .data(let data): data
+        case .file(let file, _): try? Data(contentsOf: file, options: .mappedIfSafe)
+        }
+        guard let original, Self.isPhotoFile(original) else { return nil }
+        let started = Date()
+        guard let photo = await Task.detached(priority: .userInitiated, operation: { lut.apply(to: original) }).value else {
+            debugLog("color look \(name): couldn't apply \(lut.name), saving the camera's colours")
+            return nil
+        }
+        debugLog("color look \(name): \(lut.name) applied in \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+        return AppliedLook(name: lut.name, photo: photo)
+    }
+
     /// `creationDate` for files without the camera's own date inside (quick copies may lack it).
     private func addToPhotos(_ source: PhotoSource, for image: CameraImage, creationDate: Date? = nil) async throws -> Bool {
         // Photos takes a file it can't read without complaint (it refuses the same bytes as data), so
@@ -925,20 +949,44 @@ final class CameraModel {
         let type: PHAssetResourceType = image.isVideo ? .video : .photo
         let filename = image.name
         let location = geotagging ? locationLog.location(near: image.date) : nil
-        try await PHPhotoLibrary.shared().performChanges {
-            let request = PHAssetCreationRequest.forAsset()
-            let options = PHAssetResourceCreationOptions()
-            options.originalFilename = filename
-            switch source {
-            case .data(let data):
-                request.addResource(with: type, data: data, options: options)
-            case .file(let file, let move):
-                options.shouldMoveFile = move
-                request.addResource(with: type, fileURL: file, options: options)
+        let look = image.isVideo ? nil : await lookApplied(to: source, name: filename)
+        func create(edited: Bool) async throws {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                let options = PHAssetResourceCreationOptions()
+                options.originalFilename = filename
+                if let look, !edited {
+                    // The look alone, when Photos won't take it as an edit.
+                    request.addResource(with: .photo, data: look.photo, options: options)
+                } else {
+                    switch source {
+                    case .data(let data):
+                        request.addResource(with: type, data: data, options: options)
+                    case .file(let file, let move):
+                        options.shouldMoveFile = move && look == nil
+                        request.addResource(with: type, fileURL: file, options: options)
+                    }
+                }
+                // With a look, the camera's photo stays the original and the look is Photos' edit of
+                // it: Edit ▸ Revert brings the camera's colours back.
+                if let look, edited, let placeholder = request.placeholderForCreatedAsset {
+                    let output = PHContentEditingOutput(placeholderForCreatedAsset: placeholder)
+                    output.adjustmentData = PHAdjustmentData(formatIdentifier: "com.apexcommerce.shutterlink.colorlook",
+                                                             formatVersion: "1", data: Data(look.name.utf8))
+                    try? look.photo.write(to: output.renderedContentURL)
+                    request.contentEditingOutput = output
+                }
+                if let location { request.location = location }
+                if let creationDate { request.creationDate = creationDate }
             }
-            if let location { request.location = location }
-            if let creationDate { request.creationDate = creationDate }
         }
+        do {
+            try await create(edited: true)
+        } catch where look != nil {
+            debugLog("color look \(filename): Photos refused it as an edit (\(error.localizedDescription)), saving the look alone")
+            try await create(edited: false)
+        }
+        if let look { debugLog("color look \(filename): \(look.name)") }
         if let location {
             debugLog("geotag \(filename): \(location.coordinate.latitude), \(location.coordinate.longitude)")
         }

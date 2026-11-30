@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct RemoteView: View {
     @Environment(CameraModel.self) private var camera
@@ -31,6 +32,8 @@ struct RemoteView: View {
     /// Drive or Quality, whose options open in a sheet from the small line under the picture.
     @State private var settingSheet: String?
     @State private var showMore = false
+    @AppStorage(VolumeShutterKey.enabled) private var volumeShutter = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geo in
@@ -73,6 +76,15 @@ struct RemoteView: View {
         }
         #if !targetEnvironment(macCatalyst)
         .background(WindowSceneReader { windowScene = $0 })
+        .background(VolumeShutter(isActive: volumeShutter && scenePhase == .active && camera.phase == .connected
+                                    && camera.mode == .rec && !showGallery) {
+            guard camera.canShoot else {
+                Feedback.play(.refused)
+                return
+            }
+            Feedback.play(.shutter)
+            Task { await camera.pressShutterOnce() }
+        })
         #endif
         .task { await camera.runSceneAssistant() }
         // The Mac menu bar and iPad keyboard shortcuts (see KeyCommands.swift).
@@ -1433,6 +1445,7 @@ private struct MoreSheet: View {
     @AppStorage(Feedback.Key.haptics) private var haptics = true
     @AppStorage(Feedback.Key.sounds) private var sounds = false
     @AppStorage(Feedback.Key.quietOnTripod) private var quietOnTripod = true
+    @AppStorage(VolumeShutterKey.enabled) private var volumeShutter = false
 
     var body: some View {
         ScrollView {
@@ -1450,15 +1463,18 @@ private struct MoreSheet: View {
                 Button { Task { await camera.restartLiveView() } } label: { row("Restart live view") }
                 toggle("Scene suggestions", isOn: Binding(get: { camera.sceneAssistantOn }, set: { camera.sceneAssistantOn = $0 }))
                 toggle("Save new photos to Photos", isOn: Binding(get: { camera.autoSaveNewPhotos }, set: { camera.autoSaveNewPhotos = $0 }))
+                ColorLookRow()
+                #if !targetEnvironment(macCatalyst)
+                toggle("Volume buttons take a picture", isOn: $volumeShutter)
+                if volumeShutter {
+                    note("Either volume button is the shutter while the camera screen is open. A Bluetooth selfie remote works too.")
+                }
+                #endif
                 Spacer().frame(height: 14)
                 toggle("Haptics", isOn: $haptics)
                 toggle("Sounds", isOn: $sounds)
                 toggle("Quiet on tripod", isOn: $quietOnTripod)
-                Text("No vibration or sound from this \(Platform.device) while the shutter is open: Bulb, long exposures and each frame of a series. Sounds follow the Ring/Silent switch.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 10)
+                note("No vibration or sound from this \(Platform.device) while the shutter is open: Bulb, long exposures and each frame of a series. Sounds follow the Ring/Silent switch.")
                 #if !BETA
                 Button(action: openPro) {
                     row("Shutterlink Pro", value: ShutterlinkPro.shared.statusText, valueColor: Theme.accent, chevron: true)
@@ -1503,10 +1519,74 @@ private struct MoreSheet: View {
         .hairRow()
     }
 
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+    }
+
     private func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) { Text(title).font(.system(size: 16, weight: .medium)) }
             .tint(Theme.accent)
             .frame(minHeight: 52)
             .hairRow()
     }
+}
+
+/// More ▸ Color look: the LUT that photos saved to Photos get, importing `.cube` files and removing them.
+private struct ColorLookRow: View {
+    @Bindable private var looks = ColorLooks.shared
+    @State private var importing = false
+    @State private var importError: String?
+
+    /// `.cube` has no system type; this is the one iOS makes up for the extension.
+    private static let cubeType = UTType(filenameExtension: "cube", conformingTo: .data) ?? .data
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Menu {
+                Picker("Color look", selection: $looks.selected) {
+                    Text("None").tag(String?.none)
+                    ForEach(looks.names, id: \.self) { Text($0).tag(Optional($0)) }
+                }
+                Button("Import a .cube LUT…", systemImage: "square.and.arrow.down") { importing = true }
+                if let current = looks.selected {
+                    Button("Remove “\(current)”", systemImage: "trash", role: .destructive) { looks.remove(current) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Color look (LUT)").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text)
+                    Spacer(minLength: 8)
+                    Text(looks.selected ?? "None")
+                        .font(.system(size: 15))
+                        .foregroundStyle(looks.selected == nil ? Theme.secondary : Theme.accent)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.tertiary)
+                }
+                .frame(minHeight: 52)
+                .contentShape(.rect)
+                .hairRow()
+            }
+            if let message = importError ?? (looks.selected != nil ? Self.explanation : nil) {
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundStyle(importError != nil ? Theme.red : Theme.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 10)
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [Self.cubeType]) { result in
+            do {
+                try looks.importCube(from: result.get())
+                importError = nil
+            } catch {
+                importError = error.localizedDescription
+            }
+        }
+        .onChange(of: looks.selected) { importError = nil }
+    }
+
+    private static let explanation = "JPEG and HEIF photos saved to Photos get this look; RAW files and videos don't. Photos keeps the camera's colors as well: Edit ▸ Revert."
 }

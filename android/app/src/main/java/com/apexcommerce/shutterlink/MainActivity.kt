@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -24,6 +25,7 @@ import com.apexcommerce.shutterlink.camera.CameraNetwork
 import com.apexcommerce.shutterlink.camera.ConnectionPhase
 import com.apexcommerce.shutterlink.camera.DriverSelfTest
 import com.apexcommerce.shutterlink.camera.connectFromScannedCode
+import com.apexcommerce.shutterlink.camera.volumeKey
 import com.apexcommerce.shutterlink.ui.ConnectScreen
 import com.apexcommerce.shutterlink.ui.RemoteScreen
 import com.apexcommerce.shutterlink.ui.ShutterlinkTheme
@@ -53,6 +55,10 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) handleDebugIntent(intent)
     }
+
+    /** More ▸ "Volume buttons take a picture": the volume keys are the shutter on the camera screen. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        camera.volumeKey(event, window.decorView) || super.dispatchKeyEvent(event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
