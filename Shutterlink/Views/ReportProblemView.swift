@@ -9,6 +9,8 @@ struct ReportProblemView: View {
     @State private var note = ""
     @State private var showMail = false
     @State private var copied = false
+    /// The Wi-Fi network's name, when iOS tells the app (networks it joined, or with location access).
+    @State private var wifiName: String?
 
     static let address = "isaacsolomon211@gmail.com"
 
@@ -27,7 +29,7 @@ struct ReportProblemView: View {
                         .foregroundStyle(Theme.text)
                         .padding(16)
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
-                    Text("The report adds the camera log, the camera's model, your \(Platform.device) model and \(Platform.os) version. Wi-Fi passwords are left out.")
+                    Text("The report adds the camera log, the camera's model, which Wi-Fi network you're on, your \(Platform.device) model and \(Platform.os) version. Wi-Fi passwords are left out.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.secondary)
                     if MFMailComposeViewController.canSendMail() {
@@ -52,6 +54,7 @@ struct ReportProblemView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(Theme.background.ignoresSafeArea())
+        .task { wifiName = await CameraWiFi.current()?.ssid }
         .sheet(isPresented: $showMail) {
             MailView(subject: subject, body: note, report: report) { sent in
                 showMail = false
@@ -65,7 +68,7 @@ struct ReportProblemView: View {
         "Shutterlink problem: \(camera.cameraName ?? camera.brand.title) (\(Self.appVersion))"
     }
 
-    private var report: String { camera.problemReport(note: note) }
+    private var report: String { camera.problemReport(note: note, wifiName: wifiName) }
 
     static var appVersion: String {
         let info = Bundle.main.infoDictionary
@@ -75,7 +78,12 @@ struct ReportProblemView: View {
 
 extension CameraModel {
     /// Everything a problem report carries, as plain text.
-    func problemReport(note: String) -> String {
+    func problemReport(note: String, wifiName: String?) -> String {
+        // The phone's network, and whether it can be the camera's: the usual cause of "no reply".
+        let wifi = NetworkInfo.wifiAddress().map { address in
+            "\(address) (\(wifiName.map { "\"\($0)\"" } ?? "name not shown"))"
+                + (NetworkInfo.otherNetwork(address, host: expectedHost).map { ", not the camera's network (\($0).x)" } ?? "")
+        } ?? "none"
         var lines = [
             "Shutterlink problem report",
             "",
@@ -86,6 +94,7 @@ extension CameraModel {
             "Camera: \(cameraName ?? "not connected"), brand \(autoDetectBrand ? "automatic (\(brand.rawValue))" : brand.rawValue), address \(host.isEmpty ? "default" : host)",
             "Model table: \(profile?.name ?? "not in the table")",
             "Connection: \(phase), protocol \(commands.version ?? "–"), connect mode \(connectMode ?? "–"), live view \(liveViewQuality)",
+            "Wi-Fi: \(wifi)",
         ]
         if let lastError { lines.append("Last error: \(lastError)") }
         lines += ["", "Camera log, oldest first:"]

@@ -615,12 +615,11 @@ private fun WifiStatusRow(camera: CameraModel) {
             delay(2000)
         }
     }
-    val host = camera.host
+    val host = camera.expectedHost
     val (icon, color, text) = run {
         val a = address ?: return@run Triple(Icons.Filled.WifiOff, Theme.orange, "This phone isn't on Wi-Fi")
-        val octets = host.substringBefore(':').split(".")
         val name = ssid?.let { "\"$it\" " } ?: ""
-        if (octets.size == 4 && octets[0] != "127" && octets[0] != "10" && !a.startsWith(octets.take(3).joinToString(".") + ".")) {
+        if (CameraNetwork.otherNetwork(a, host) != null) {
             Triple(Icons.Filled.Warning, Theme.orange, "On another Wi-Fi network $name($a). Join the camera's network first.")
         } else {
             val hint = BrandDetector.hint(a)?.let { " Looks like a $it network." } ?: ""

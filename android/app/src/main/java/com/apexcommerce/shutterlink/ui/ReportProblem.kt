@@ -76,7 +76,7 @@ fun ReportProblemPage(camera: CameraModel, onDismiss: () -> Unit) {
                     note = it
                     copied = false
                 }
-                Text("The report adds the camera log, the camera's model, your $device model and Android version. Wi-Fi passwords are left out.",
+                Text("The report adds the camera log, the camera's model, which Wi-Fi network you're on, your $device model and Android version. Wi-Fi passwords are left out.",
                     color = Theme.secondary, fontSize = 13.sp, lineHeight = 18.sp)
                 if (!noMailApp) {
                     AccentButton(onClick = {
@@ -207,8 +207,12 @@ fun CameraModel.problemDetails(): List<String> = buildList {
     add("Camera: ${cameraName ?: "not connected"}, brand $brandText, address ${host.ifEmpty { "default" }} (using $connectionHost)")
     add("Model table: ${profile?.name ?: "not in the table"}")
     val liveView = if (liveViewRunning) "$liveViewQuality at $fps fps" else "$liveViewQuality, stopped"
-    add("Connection: ${phase.name.lowercase()}, mode ${mode.name.lowercase()}, live view $liveView, " +
-        "phone Wi-Fi ${CameraNetwork.wifiAddress() ?: "none"}")
+    add("Connection: ${phase.name.lowercase()}, mode ${mode.name.lowercase()}, live view $liveView")
+    // The phone's network, and whether it can be the camera's: the usual cause of "no reply".
+    val wifi = CameraNetwork.wifiAddress()
+    add("Wi-Fi: " + if (wifi == null) "none" else
+        "$wifi (${CameraNetwork.wifiSsid()?.let { "\"$it\"" } ?: "name not shown"})" +
+            (CameraNetwork.otherNetwork(wifi, expectedHost)?.let { ", not the camera's network ($it.x)" } ?: ""))
     lastError?.let { add("Last error: $it") }
 }
 

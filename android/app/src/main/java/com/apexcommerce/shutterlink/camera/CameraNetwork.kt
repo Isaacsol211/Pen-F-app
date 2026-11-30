@@ -224,6 +224,19 @@ object CameraNetwork {
         joinedNetwork = null
     }
 
+    /**
+     * The camera's subnet ("192.168.54") when the Wi-Fi address [wifi] can't be on the network of the
+     * camera at [host] (camera access points use /24 networks); null when it may be. Names, IPv6 and the
+     * emulator's test hosts aren't judged.
+     */
+    fun otherNetwork(wifi: String, host: String): String? {
+        if (isLocalTestHost(host)) return null
+        val octets = host.substringBefore(':').split(".")
+        if (octets.size != 4 || octets.any { it.toIntOrNull() !in 0..255 }) return null
+        val subnet = octets.take(3).joinToString(".")
+        return if (wifi.startsWith("$subnet.")) null else subnet
+    }
+
     /** Emulator or loopback addresses: the Mac running the mock cameras. */
     fun isLocalTestHost(host: String): Boolean {
         val ip = host.substringBefore(':')

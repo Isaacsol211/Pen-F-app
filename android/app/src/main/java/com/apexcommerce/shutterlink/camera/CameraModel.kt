@@ -452,6 +452,13 @@ class CameraModel private constructor(val context: Context) {
     val connectionHost: String
         get() = activeHost ?: host.ifEmpty { brand.defaultHost }
 
+    /**
+     * Where the camera should be, to check the phone's Wi-Fi against: like [connectionHost], but empty
+     * while the brand is still to be detected (the phone's network then decides the brand).
+     */
+    val expectedHost: String
+        get() = activeHost ?: host.ifEmpty { if (autoDetectBrand) "" else brand.defaultHost }
+
     /** Models whose camera note the user has dismissed. */
     private val dismissedNotes: Set<String> get() = prefs.getStringSet("dismissedNotes", emptySet()) ?: emptySet()
 
@@ -880,7 +887,11 @@ class CameraModel private constructor(val context: Context) {
             return "$reason Is the mock camera running on the Mac? In the emulator the Mac is 10.0.2.2."
         }
         val wifi = CameraNetwork.wifiAddress()
-        val hint = if (wifi != null) {
+        val subnet = wifi?.let { CameraNetwork.otherNetwork(it, host) }
+        val hint = if (subnet != null) {
+            val ssid = CameraNetwork.wifiSsid()
+            "This phone is on another Wi-Fi network${ssid?.let { " \"$it\"" } ?: ""} ($wifi), not the camera's ($subnet.x). Open Settings ▸ Wi-Fi and join $ssidHint. Android may say the camera's network has no internet: stay connected anyway."
+        } else if (wifi != null) {
             val ssid = CameraNetwork.wifiSsid()
             "This phone is on Wi-Fi${ssid?.let { " \"$it\"" } ?: ""} ($wifi), but probably not the camera's network: home routers often use 192.168.0.x too. Open Settings ▸ Wi-Fi and check it's $ssidHint. Android may say the network has no internet: stay connected anyway."
         } else {

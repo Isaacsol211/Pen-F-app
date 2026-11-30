@@ -524,7 +524,7 @@ struct ConnectView: View {
                 ConnectErrorBanner(text: error, report: { showReport = true }) { camera.lastError = nil }
             }
             TimelineView(.periodic(from: .now, by: 2)) { _ in
-                WifiStatusRow(address: NetworkInfo.wifiAddress(), host: camera.host)
+                WifiStatusRow(address: NetworkInfo.wifiAddress(), host: camera.expectedHost)
             }
             if camera.savedCameras.isEmpty && camera.phase != .connecting {
                 Button {
@@ -782,7 +782,7 @@ struct AddCameraSheet: View {
                 ConnectErrorBanner(text: error, report: { showReport = true }) { camera.lastError = nil }
             }
             TimelineView(.periodic(from: .now, by: 2)) { _ in
-                WifiStatusRow(address: NetworkInfo.wifiAddress(), host: camera.host)
+                WifiStatusRow(address: NetworkInfo.wifiAddress(), host: camera.expectedHost)
             }
             Button {
                 Task { await camera.joinAndConnect() }
@@ -1045,8 +1045,7 @@ private struct WifiStatusRow: View {
         let (icon, color, text): (String, Color, String) = {
             guard let address else { return ("wifi.slash", .orange, "This \(Platform.device) isn't on Wi-Fi") }
             // The phone should be on the camera's subnet (192.168.0.x for Olympus, 192.168.54.x for LUMIX).
-            let octets = host.split(separator: ":").first.map { $0.split(separator: ".") } ?? []
-            if octets.count == 4, octets[0] != "127", !address.hasPrefix(octets.prefix(3).joined(separator: ".") + ".") {
+            if NetworkInfo.otherNetwork(address, host: host) != nil {
                 return ("exclamationmark.triangle.fill", .orange,
                         "On another Wi-Fi network (\(address)). Join the camera's network first.")
             }

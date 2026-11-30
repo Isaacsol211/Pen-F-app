@@ -25,6 +25,16 @@ enum NetworkInfo {
         return !name.isEmpty && !name.contains(".") && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
     }
 
+    /// The camera's subnet ("192.168.54") when the Wi-Fi address `wifi` can't be on the network of the
+    /// camera at `host` (camera access points use /24 networks); nil when it may be. Names, loopback and
+    /// IPv6 hosts aren't judged.
+    static func otherNetwork(_ wifi: String, host: String) -> String? {
+        let octets = (host.split(separator: ":").first ?? "").split(separator: ".")
+        guard octets.count == 4, octets.allSatisfy({ UInt8($0) != nil }), octets[0] != "127" else { return nil }
+        let subnet = octets.prefix(3).joined(separator: ".")
+        return wifi.hasPrefix(subnet + ".") ? nil : subnet
+    }
+
     /// IPv4 address of this iPhone's Wi-Fi interface (en0), or nil when it isn't on Wi-Fi.
     /// The PEN-F hands out 192.168.0.x addresses when it is the access point.
     static func wifiAddress() -> String? {

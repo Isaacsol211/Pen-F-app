@@ -461,6 +461,10 @@ final class CameraModel {
     /// The address drivers talk to: the connected one, else the setting, else the brand's default.
     var connectionHost: String { activeHost ?? (host.isEmpty ? brand.defaultHost : host) }
 
+    /// Where the camera should be, to check the phone's Wi-Fi against: like `connectionHost`, but empty
+    /// while the brand is still to be detected (the phone's network then decides the brand).
+    var expectedHost: String { activeHost ?? (!host.isEmpty ? host : autoDetectBrand ? "" : brand.defaultHost) }
+
     /// Hides the camera note, and keeps it hidden for this model from now on.
     func dismissCameraNote() {
         if let name = profile?.name {
@@ -977,7 +981,9 @@ final class CameraModel {
         }
 
         let network: String
-        if let wifi = NetworkInfo.wifiAddress() {
+        if let wifi = NetworkInfo.wifiAddress(), let subnet = NetworkInfo.otherNetwork(wifi, host: host) {
+            network = "This \(Platform.device) is on another Wi-Fi network (\(wifi)), not the camera's (\(subnet).x). Open \(Platform.settings) ▸ Wi-Fi and join \(ssidHint); \(Platform.os) likes to switch back to a network with internet."
+        } else if let wifi = NetworkInfo.wifiAddress() {
             network = "This \(Platform.device) is on Wi-Fi (\(wifi)), but probably not the camera's network: home routers often use 192.168.0.x too. Open \(Platform.settings) ▸ Wi-Fi and check it says \(ssidHint); \(Platform.os) likes to switch back to a network with internet. Also check Local Network is on for Shutterlink in \(Platform.settings) ▸ Privacy & Security."
         } else {
             network = "This \(Platform.device) isn't on Wi-Fi. Join \(ssidHint) in \(Platform.settings) ▸ Wi-Fi."
