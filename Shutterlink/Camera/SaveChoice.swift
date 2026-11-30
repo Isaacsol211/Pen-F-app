@@ -57,8 +57,8 @@ extension CameraModel {
         }
     }
 
-    /// About what one quick copy weighs (a 2,000 px JPEG), for estimates.
-    static let quickCopyBytes = 900_000
+    /// About what one quick copy weighs (a 2,000 px JPEG; 0.4–0.7 MB from the PEN-F), for estimates.
+    static let quickCopyBytes = 650_000
 
     /// What saving `images` as `kind` would fetch. A RAW+JPEG pair counts once, whichever of the two
     /// was picked; videos come full size (Quick and JPEG) or not at all (RAW).
@@ -126,9 +126,11 @@ extension CameraModel {
         return SavePlan(kind: kind, items: items, left: left, note: note, bytes: sized ? bytes : nil)
     }
 
-    /// Bytes per second to plan with: this camera's last measured speed (kept between launches), or a
-    /// typical 2.4 GHz camera link.
-    var plannedTransferRate: Double { measuredTransferRate ?? rememberedTransferRate ?? 2_500_000 }
+    /// Bytes per second to plan with: this camera's last measured speed (kept between launches), what
+    /// this model was measured at, or a typical 2.4 GHz camera link.
+    var plannedTransferRate: Double {
+        measuredTransferRate ?? rememberedTransferRate ?? profile?.transferRate ?? 2_500_000
+    }
 
     private var transferRateKey: String { "transferRate." + (cameraName ?? brand.rawValue) }
 
@@ -145,8 +147,9 @@ extension CameraModel {
     /// "about 5 s", "about 2 min".
     func estimatedTime(for plan: SavePlan) -> String? {
         guard let bytes = plan.bytes, plan.available else { return nil }
-        // Each file also costs a moment to ask for.
-        let seconds = Double(bytes) / plannedTransferRate + 0.3 * Double(plan.items.count)
+        // Each file also costs a moment to ask for, and a quick copy longer while the camera makes it
+        // (0.6–0.8 s on the PEN-F).
+        let seconds = Double(bytes) / plannedTransferRate + plan.items.reduce(0) { $0 + ($1.quick ? 0.7 : 0.3) }
         if seconds < 10 { return "about \(max(1, Int(seconds.rounded()))) s" }
         if seconds < 60 { return "about \(Int((seconds / 5).rounded()) * 5) s" }
         let minutes = seconds / 60

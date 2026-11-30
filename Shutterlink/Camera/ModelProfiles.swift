@@ -37,6 +37,9 @@ struct ModelProfile {
     var notes: [String] = []
     /// Remote shooting isn't possible; the reason, shown instead of connecting.
     var unsupportedReason: String?
+    /// Download speed measured on this body's Wi-Fi (bytes per second): where save estimates start
+    /// until the first save measures the user's own camera.
+    var transferRate: Double?
 
     // Olympus
     var highResShot = false
@@ -92,7 +95,8 @@ enum ModelProfiles {
         ModelProfile(brand: .olympus, name: "AIR A01", aliases: ["AIR-A01", "A01", "AIR A01"], year: 2015,
                      support: .unsupported,
                      unsupportedReason: "The AIR A01 speaks Olympus's Open Platform API (switch_cameramode, newstarttake), which Shutterlink doesn't support yet."),
-        ModelProfile(brand: .olympus, name: "PEN-F", aliases: ["PEN-F"], year: 2016, support: .hardware, highResShot: true),
+        ModelProfile(brand: .olympus, name: "PEN-F", aliases: ["PEN-F"], year: 2016, support: .hardware,
+                     transferRate: 550_000, highResShot: true), // 0.49–0.59 MB/s measured, Nov 2026
         ModelProfile(brand: .olympus, name: "Stylus SH-3", aliases: ["SH-3"], year: 2016),
         ModelProfile(brand: .olympus, name: "PEN E-PL8", aliases: ["E-PL8"], year: 2016),
         ModelProfile(brand: .olympus, name: "OM-D E-M1 Mark II", aliases: ["E-M1MarkII", "E-M1 II"], year: 2016, highResShot: true),

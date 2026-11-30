@@ -33,6 +33,11 @@ data class ModelProfile(
     val notes: List<String> = emptyList(),
     /** Remote shooting isn't possible; the reason, shown instead of connecting. */
     val unsupportedReason: String? = null,
+    /**
+     * Download speed measured on this body's Wi-Fi (bytes per second): where save estimates start until
+     * the first save measures the user's own camera.
+     */
+    val transferRate: Double? = null,
     // Olympus
     val highResShot: Boolean = false,
     // LUMIX
@@ -69,9 +74,9 @@ object ModelProfiles {
 
     private fun o(name: String, aliases: List<String>, year: Int, notes: List<String> = emptyList(),
                   highRes: Boolean = false, support: SupportLevel = SupportLevel.RESEARCHED,
-                  unsupported: String? = null) =
+                  unsupported: String? = null, transferRate: Double? = null) =
         ModelProfile(CameraBrand.OLYMPUS, name, aliases, year, support = support, notes = notes,
-            unsupportedReason = unsupported, highResShot = highRes)
+            unsupportedReason = unsupported, transferRate = transferRate, highResShot = highRes)
 
     private fun p(name: String, aliases: List<String>, year: Int, notes: List<String> = emptyList(),
                   pairing: LumixPairing = LumixPairing.STANDARD, fixed: Boolean = false, noEv: Boolean = false,
@@ -95,7 +100,8 @@ object ModelProfiles {
         o("OM-D E-M10 Mark II", listOf("E-M10MarkII", "E-M10 II"), 2015),
         o("AIR A01", listOf("AIR-A01", "A01", "AIR A01"), 2015, support = SupportLevel.UNSUPPORTED,
             unsupported = "The AIR A01 speaks Olympus's Open Platform API (switch_cameramode, newstarttake), which Shutterlink doesn't support yet."),
-        o("PEN-F", listOf("PEN-F"), 2016, highRes = true, support = SupportLevel.HARDWARE),
+        o("PEN-F", listOf("PEN-F"), 2016, highRes = true, support = SupportLevel.HARDWARE,
+            transferRate = 550_000.0), // 0.49–0.59 MB/s measured, Nov 2026
         o("Stylus SH-3", listOf("SH-3"), 2016),
         o("PEN E-PL8", listOf("E-PL8"), 2016),
         o("OM-D E-M1 Mark II", listOf("E-M1MarkII", "E-M1 II"), 2016, highRes = true),

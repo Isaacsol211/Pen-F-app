@@ -43,8 +43,8 @@ data class SaveOutcome(val saved: Int, val failed: Int, val where: String?)
 
 private val photoExtensions = setOf("JPG", "JPEG", "HIF", "HEIF", "HEIC")
 
-/** About what one quick copy weighs (a 2,000 px JPEG), for estimates. */
-private const val QUICK_COPY_BYTES = 900_000L
+/** About what one quick copy weighs (a 2,000 px JPEG; 0.4–0.7 MB from the PEN-F), for estimates. */
+private const val QUICK_COPY_BYTES = 650_000L
 
 /** A RAW file's JPEG (or HEIF) twin from RAW+JPEG shooting, or the photo itself. */
 fun CameraModel.jpegCompanion(image: CameraImage): CameraImage? {
@@ -107,10 +107,11 @@ fun CameraModel.planSave(selection: List<CameraImage>, kind: SaveKind): SavePlan
 }
 
 /**
- * Bytes per second to plan with: this camera's last measured speed (kept between launches), or a
- * typical 2.4 GHz camera link.
+ * Bytes per second to plan with: this camera's last measured speed (kept between launches), what this
+ * model was measured at, or a typical 2.4 GHz camera link.
  */
-val CameraModel.plannedTransferRate: Double get() = measuredTransferRate ?: rememberedTransferRate ?: 2_500_000.0
+val CameraModel.plannedTransferRate: Double
+    get() = measuredTransferRate ?: rememberedTransferRate ?: profile?.transferRate ?: 2_500_000.0
 
 private val CameraModel.transferRateKey: String get() = "transferRate." + (cameraName ?: brand.name)
 
@@ -128,8 +129,9 @@ private fun CameraModel.rememberTransferRate(rate: Double) {
 fun CameraModel.estimatedTime(plan: SavePlan): String? {
     val bytes = plan.bytes ?: return null
     if (!plan.available) return null
-    // Each file also costs a moment to ask for.
-    val seconds = bytes / plannedTransferRate + 0.3 * plan.items.size
+    // Each file also costs a moment to ask for, and a quick copy longer while the camera makes it
+    // (0.6–0.8 s on the PEN-F).
+    val seconds = bytes / plannedTransferRate + plan.items.sumOf { if (it.quick) 0.7 else 0.3 }
     return when {
         seconds < 10 -> "about ${max(1, seconds.roundToInt())} s"
         seconds < 60 -> "about ${(seconds / 5).roundToInt() * 5} s"
@@ -201,7 +203,9 @@ suspend fun CameraModel.save(plan: SavePlan, willStart: (Int) -> Unit = {}): Sav
         liveTransferRate = null
         val bytes = transferMeter.get() - startBytes
         val seconds = (System.currentTimeMillis() - started) / 1000.0
-        if (bytes > 2_000_000 && seconds > 0.5) {
+        // Quick copies don't count: the camera pauses to make each one, which says nothing about how
+        // fast full-size files come.
+        if (bytes > 2_000_000 && seconds > 0.5 && plan.items.none { it.quick }) {
             measuredTransferRate = bytes / seconds
             rememberTransferRate(bytes / seconds)
         }

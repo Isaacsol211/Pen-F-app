@@ -843,7 +843,9 @@ final class CameraModel {
             liveTransferRate = nil
             let bytes = transferMeter.bytes - startBytes
             let seconds = Date().timeIntervalSince(started)
-            if bytes > 2_000_000, seconds > 0.5 {
+            // Quick copies don't count: the camera pauses to make each one, which says nothing about
+            // how fast full-size files come.
+            if bytes > 2_000_000, seconds > 0.5, !items.contains(where: \.quick) {
                 measuredTransferRate = Double(bytes) / seconds
                 rememberTransferRate(Double(bytes) / seconds)
             }
