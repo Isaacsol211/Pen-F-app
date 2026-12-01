@@ -566,6 +566,8 @@ class CameraModel private constructor(val context: Context) {
 
     /** The app went to the background (true) or came back (false). */
     fun appBackgrounded(background: Boolean) {
+        // Android may have cut the kept-alive connections while the app was away.
+        if (!background) Http.dropIdleConnections()
         if (phase != ConnectionPhase.CONNECTED) return
         if (background) {
             if (liveViewRunning && !isBusyExposing) {

@@ -100,7 +100,7 @@ object Http {
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .followRedirects(false)
-            .connectionPool(ConnectionPool(2, 30, TimeUnit.SECONDS))
+            .connectionPool(pool(2))
             .build()
     }
 
@@ -108,6 +108,22 @@ object Http {
     val probe: OkHttpClient by lazy {
         base.newBuilder().connectTimeout(3, TimeUnit.SECONDS).callTimeout(3, TimeUnit.SECONDS)
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
+    }
+
+    /** Every pool that keeps connections open, so [dropIdleConnections] can reach them all. */
+    private val pools = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ConnectionPool, Boolean>())
+
+    /** A pool that keeps up to [maxIdle] connections open for 30 s between requests. */
+    fun pool(maxIdle: Int): ConnectionPool =
+        ConnectionPool(maxIdle, 30, TimeUnit.SECONDS).also { synchronized(pools) { pools.add(it) } }
+
+    /**
+     * Closes every idle kept-alive connection. Android cuts a backgrounded app's sockets, and the next
+     * request on one fails at once ("Software caused connection abort"). Camera commands don't retry
+     * (a retry could take a second picture), so the first command after coming back would fail.
+     */
+    fun dropIdleConnections() {
+        synchronized(pools) { pools.toList() }.forEach { it.evictAll() }
     }
 }
 
@@ -134,9 +150,9 @@ class CameraHttpClient(
     /** Counts the bytes of card files as they download (the camera's live speed). */
     private val meter: java.util.concurrent.atomic.AtomicLong? = null,
 ) {
-    private val client = Http.base.newBuilder().connectionPool(ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
+    private val client = Http.base.newBuilder().connectionPool(Http.pool(1)).build()
     /** Separate connection that skips the queue, for stopping a running exposure. */
-    private val urgentClient = Http.base.newBuilder().connectionPool(ConnectionPool(1, 30, TimeUnit.SECONDS)).build()
+    private val urgentClient = Http.base.newBuilder().connectionPool(Http.pool(1)).build()
     private val gate = Mutex()
     /** Card files stream on the same connection, timing out only when the camera goes quiet. */
     private val transferClient = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
