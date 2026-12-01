@@ -123,12 +123,15 @@ enum WiFiQRCode {
             guard let ssid = fields["S"], !ssid.isEmpty else { return nil }
             return CameraNetwork(ssid: ssid, password: fields["P"] ?? "")
         }
-        // Olympus / OM System: OIS1,<name>,<password>, each scrambled (see `olympusDecode`).
+        // Olympus / OM System: OIS1,<name>,<password>, each scrambled (see `olympusDecode`). Bodies with
+        // Bluetooth (E-PL10, E-M5 III, OM-1…) show OIS3,<version>,<version>,<name>,<password>,<Bluetooth
+        // name>,<Bluetooth passcode>, scrambled the same way.
         if trimmed.uppercased().hasPrefix("OIS") {
             let parts = trimmed.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-            guard parts.count >= 3 else { return nil }
-            let ssid = olympusDecode(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
-            let password = olympusDecode(parts[2]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let first = trimmed.uppercased().hasPrefix("OIS3") ? 3 : 1
+            guard parts.count >= first + 2 else { return nil }
+            let ssid = olympusDecode(parts[first]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let password = olympusDecode(parts[first + 1]).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !ssid.isEmpty else { return nil }
             return CameraNetwork(ssid: ssid, password: password)
         }

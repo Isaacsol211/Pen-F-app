@@ -39,11 +39,15 @@ object WifiQrCode {
             val ssid = f["S"]?.takeIf { it.isNotEmpty() } ?: return null
             return WifiCredentials(ssid, f["P"] ?: "")
         }
-        // Olympus / OM System: OIS1,<name>,<password>, each scrambled (see `olympusDecode`).
+        // Olympus / OM System: OIS1,<name>,<password>, each scrambled (see `olympusDecode`). Bodies with
+        // Bluetooth (E-PL10, E-M5 III, OM-1…) show OIS3,<version>,<version>,<name>,<password>,<Bluetooth
+        // name>,<Bluetooth passcode>, scrambled the same way.
         if (upper.startsWith("OIS")) {
-            val parts = trimmed.split(",").takeIf { it.size >= 3 } ?: return null
-            val ssid = olympusDecode(parts[1]).trim().ifEmpty { return null }
-            return WifiCredentials(ssid, olympusDecode(parts[2]).trim())
+            val parts = trimmed.split(",")
+            val first = if (upper.startsWith("OIS3")) 3 else 1
+            if (parts.size < first + 2) return null
+            val ssid = olympusDecode(parts[first]).trim().ifEmpty { return null }
+            return WifiCredentials(ssid, olympusDecode(parts[first + 1]).trim())
         }
         // Sony bodies: W01:S:<name>;P:<password>;C:<model>;M:<MAC>; with the name given without its
         // DIRECT- prefix. Not yet checked on a real Sony camera; the fields stay editable.

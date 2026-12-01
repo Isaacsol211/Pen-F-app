@@ -451,12 +451,15 @@ object DriverSelfTest {
         val penf = WifiQrCode.parse("OIS1,GRI1Q1G1UOIV-YZW%,\$/Y/*Z\$/")
         val std = WifiQrCode.parse("WIFI:S:My\\;Cam;T:WPA;P:pass:word;;")
         val sony = WifiQrCode.parse("W01:S:AbCd;P:secret12;C:ILCE-6000;M:00AABBCCDDEE;")
+        // A Bluetooth body's OIS3 code: two version fields, then the name and password, then Bluetooth.
+        val ois3 = WifiQrCode.parse("OIS3,3,1,GRI1Q1G1UOIV-YZW%,\$/Y/*Z\$/,x,y")
         check("wifi qr", penf == WifiCredentials("PEN-F-P-BHNA17694", "50703650") &&
+            ois3 == WifiCredentials("PEN-F-P-BHNA17694", "50703650") && WifiQrCode.parse("OIS3,3,1,ABC") == null &&
             WifiQrCode.brand("OIS1,GRI1Q1G1UOIV-YZW%,x") == CameraBrand.OLYMPUS &&
             std == WifiCredentials("My;Cam", "pass:word") && WifiQrCode.brand("WIFI:S:x;;") == null &&
             sony == WifiCredentials("DIRECT-AbCd", "secret12") && WifiQrCode.brand("W01:S:x;P:y;") == CameraBrand.SONY &&
             WifiQrCode.parse("https://example.com") == null,
-            "penf=$penf std=$std sony=$sony")
+            "penf=$penf ois3=$ois3 std=$std sony=$sony")
         val ssid = "SELFTEST-NETWORK"
         CameraWifiPasswords.save(camera, "p@ss word 123", ssid)
         val stored = CameraWifiPasswords.password(camera, ssid)
