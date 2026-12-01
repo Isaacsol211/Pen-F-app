@@ -24,7 +24,7 @@ object BrandDetector {
     /** The brands whose camera networks use this phone address's subnet, most likely first. */
     fun candidates(wifi: String?): List<CameraBrand> = when {
         wifi == null -> CameraBrand.entries
-        wifi.startsWith("192.168.0.") -> listOf(CameraBrand.OLYMPUS)
+        wifi.startsWith("192.168.0.") -> listOf(CameraBrand.OLYMPUS, CameraBrand.PANASONIC)   // LUMIX: the GH3
         wifi.startsWith("192.168.54.") -> listOf(CameraBrand.PANASONIC)
         wifi.startsWith("192.168.122.") -> listOf(CameraBrand.SONY)
         wifi.startsWith("192.168.1.") -> listOf(CameraBrand.NIKON, CameraBrand.CANON)
@@ -51,7 +51,8 @@ object BrandDetector {
     private suspend fun detectOnce(host: String): Pair<CameraBrand, String>? = coroutineScope {
         val trimmed = host.trim()
         val targets = if (trimmed.isEmpty()) {
-            candidates(CameraNetwork.wifiAddress()).flatMap { brand -> brand.likelyHosts.map { brand to it } }
+            val wifi = CameraNetwork.wifiAddress()
+            candidates(wifi).flatMap { brand -> brand.likelyHosts(wifi).map { brand to it } }
         } else {
             CameraBrand.entries.map { it to trimmed }
         }
@@ -61,6 +62,21 @@ object BrandDetector {
             async(Dispatchers.IO) { if (probe(target.first, target.second)) index to target else null }
         }.awaitAll().filterNotNull()
         results.sortedWith(compareBy({ it.second.first == CameraBrand.NIKON }, { it.first })).firstOrNull()?.second
+    }
+
+    /**
+     * With a brand picked and no address typed: the brand's camera at another of its usual addresses,
+     * when that one is on the phone's network and the default isn't, and it answers. A GH3's access
+     * point is 192.168.0.1, while later LUMIX bodies use 192.168.54.1.
+     */
+    suspend fun nearbyHost(brand: CameraBrand): String? {
+        val nearby = brand.host(CameraNetwork.wifiAddress())
+        if (nearby == brand.defaultHost) return null
+        repeat(2) { attempt ->
+            if (probe(brand, nearby)) return nearby
+            if (attempt == 0) delay(1500)
+        }
+        return null
     }
 
     fun notFoundMessage(wifi: String?): String =

@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 // Panasonic LUMIX (GH5, G9, GH4, S-series…) over the camera's own Wi-Fi, as used by Image App /
 // LUMIX Sync; port of Panasonic.swift. Summary of the protocol:
 //
-//   Camera at 192.168.54.1. Commands are GET /cam.cgi?mode=…; replies are XML
+//   Camera at 192.168.54.1 (the GH3 at 192.168.0.1). Commands are GET /cam.cgi?mode=…; replies are XML
 //   (<camrply><result>ok</result>…) or CSV ("ok,…"); errors start with "err_".
 //   Pairing: mode=accctrl&type=req_acc&value=<uuid>&value2=<name>. While the camera asks the
 //   user it answers "ok_under_research"; resend every second until it says ok.

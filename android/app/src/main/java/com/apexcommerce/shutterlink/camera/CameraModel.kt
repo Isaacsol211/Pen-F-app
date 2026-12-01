@@ -424,6 +424,11 @@ class CameraModel private constructor(val context: Context) {
                 debugLog("auto-detect: ${found.first.id} at ${found.second}")
                 brand = found.first
                 target = found.second
+            } else if (host.isEmpty()) {
+                BrandDetector.nearbyHost(brand)?.let {
+                    debugLog("${brand.id} answered at $it")
+                    target = it
+                }
             }
             ssidHint = brand.ssidHint
             // The driver talks to the detected address; the saved setting stays as the user left it.
@@ -461,7 +466,7 @@ class CameraModel private constructor(val context: Context) {
      * while the brand is still to be detected (the phone's network then decides the brand).
      */
     val expectedHost: String
-        get() = activeHost ?: host.ifEmpty { if (autoDetectBrand) "" else brand.defaultHost }
+        get() = activeHost ?: host.ifEmpty { if (autoDetectBrand) "" else brand.host(CameraNetwork.wifiAddress()) }
 
     /** Models whose camera note the user has dismissed. */
     private val dismissedNotes: Set<String> get() = prefs.getStringSet("dismissedNotes", emptySet()) ?: emptySet()

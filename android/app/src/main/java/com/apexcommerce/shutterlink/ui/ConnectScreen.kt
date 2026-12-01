@@ -950,7 +950,7 @@ private fun AdvancedCard(camera: CameraModel) {
         }
         Text(
             if (camera.autoDetectBrand) "Leave the address empty and the app looks for the camera at each brand's usual address.$mockHint"
-            else "The ${camera.brand.shortTitle} camera is normally at ${camera.brand.defaultHost}.$mockHint",
+            else "The ${camera.brand.shortTitle} camera is normally at ${camera.brand.usualAddress}.$mockHint",
             color = Theme.secondary, fontSize = 13.sp, lineHeight = 18.sp,
         )
         SurfaceButton(onClick = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) {

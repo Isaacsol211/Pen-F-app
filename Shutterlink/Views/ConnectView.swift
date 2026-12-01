@@ -945,7 +945,7 @@ struct AddCameraSheet: View {
                 }
                 Text(camera.autoDetectBrand
                      ? "Leave the address empty and the app looks for the camera at each brand's usual address." + simulatorMockHint
-                     : "The \(camera.brand.shortTitle) camera is normally at \(camera.brand.defaultHost)." + simulatorMockHint)
+                     : "The \(camera.brand.shortTitle) camera is normally at \(camera.brand.usualAddress)." + simulatorMockHint)
                     .font(.footnote)
                     .foregroundStyle(Theme.secondary)
                 #if targetEnvironment(macCatalyst)
@@ -1044,7 +1044,8 @@ private struct WifiStatusRow: View {
     var body: some View {
         let (icon, color, text): (String, Color, String) = {
             guard let address else { return ("wifi.slash", .orange, "This \(Platform.device) isn't on Wi-Fi") }
-            // The phone should be on the camera's subnet (192.168.0.x for Olympus, 192.168.54.x for LUMIX).
+            // The phone should be on the camera's subnet (192.168.0.x for Olympus, 192.168.54.x for LUMIX,
+            // 192.168.0.x for a GH3).
             if NetworkInfo.otherNetwork(address, host: host) != nil {
                 return ("exclamationmark.triangle.fill", .orange,
                         "On another Wi-Fi network (\(address)). Join the camera's network first.")

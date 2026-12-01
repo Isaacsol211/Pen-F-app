@@ -3,9 +3,9 @@ import Network
 
 /// Works out which brand of camera is on the other end, so friends don't have to pick.
 ///
-/// Each brand's camera access point uses its own subnet (Olympus 192.168.0.x, LUMIX 192.168.54.x,
-/// Sony 192.168.122.x, Nikon and Canon 192.168.1.x), so the phone's own Wi-Fi address narrows it
-/// down. Then the app asks each candidate a harmless read-only question in its own protocol
+/// Each brand's camera access point uses its own subnet (Olympus 192.168.0.x, LUMIX 192.168.54.x but
+/// the GH3 192.168.0.x, Sony 192.168.122.x, Nikon and Canon 192.168.1.x), so the phone's own Wi-Fi
+/// address narrows it down. Then the app asks each candidate a harmless read-only question in its own protocol
 /// (camera info, state, API list); nothing here takes a picture or changes a setting.
 enum BrandDetector {
     typealias Found = (brand: CameraBrand, host: String)
@@ -13,7 +13,7 @@ enum BrandDetector {
     /// The brands whose camera networks use this phone address's subnet, most likely first.
     static func candidates(forWiFi address: String?) -> [CameraBrand] {
         guard let address else { return CameraBrand.allCases }
-        if address.hasPrefix("192.168.0.") { return [.olympus] }
+        if address.hasPrefix("192.168.0.") { return [.olympus, .panasonic] }   // LUMIX: the GH3
         if address.hasPrefix("192.168.54.") { return [.panasonic] }
         if address.hasPrefix("192.168.122.") { return [.sony] }
         if address.hasPrefix("192.168.1.") { return [.nikon, .canon] }
@@ -31,8 +31,9 @@ enum BrandDetector {
 
     private static func detectOnce(host: String) async -> Found? {
         let trimmed = host.trimmingCharacters(in: .whitespaces)
+        let wifi = NetworkInfo.wifiAddress()
         let targets: [Found] = trimmed.isEmpty
-            ? candidates(forWiFi: NetworkInfo.wifiAddress()).flatMap { brand in brand.likelyHosts.map { (brand, $0) } }
+            ? candidates(forWiFi: wifi).flatMap { brand in brand.likelyHosts(forWiFi: wifi).map { (brand, $0) } }
             : CameraBrand.allCases.map { ($0, trimmed) }
         // Ask everyone at once; prefer the HTTP brands' answers, which are specific, over Nikon's
         // bare "something listens on the PTP/IP port".
@@ -51,6 +52,20 @@ enum BrandDetector {
             return aWeak != bWeak ? !aWeak : a.0 < b.0
         }
         return ranked.first?.1
+    }
+
+    /// With a brand picked and no address typed: the brand's camera at another of its usual addresses,
+    /// when that one is on the phone's network and the default isn't, and it answers. A GH3's access
+    /// point is 192.168.0.1, while later LUMIX bodies use 192.168.54.1.
+    static func nearbyHost(for brand: CameraBrand) async -> String? {
+        let nearby = brand.host(forWiFi: NetworkInfo.wifiAddress())
+        guard nearby != brand.defaultHost else { return nil }
+        for attempt in 0..<2 {
+            if await probe(brand, host: nearby) { return nearby }
+            // The first try can fail while iOS shows the Local Network prompt.
+            if attempt == 0 { try? await Task.sleep(for: .milliseconds(1500)) }
+        }
+        return nil
     }
 
     static func notFoundMessage(wifi: String?) -> String {

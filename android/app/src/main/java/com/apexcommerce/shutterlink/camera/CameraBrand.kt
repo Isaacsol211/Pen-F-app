@@ -45,8 +45,28 @@ enum class CameraBrand(val id: String) {
         get() = when (this) {
             CANON -> listOf("192.168.1.2:8080", "192.168.1.1:8080")
             SONY -> listOf("192.168.122.1:8080", "192.168.122.1:10000")
+            PANASONIC -> listOf("192.168.54.1", "192.168.0.1")   // the GH3's access point is 192.168.0.1
             else -> listOf(defaultHost)
         }
+
+    /**
+     * The likely addresses on the phone's own /24 (a camera's access point puts both on one), or all of
+     * them when none is.
+     */
+    fun likelyHosts(wifi: String?): List<String> {
+        val near = wifi?.let { w -> likelyHosts.filter { CameraNetwork.otherNetwork(w, it) == null } }.orEmpty()
+        return near.ifEmpty { likelyHosts }
+    }
+
+    /**
+     * Where the camera should be on the network the phone is on: 192.168.0.1 for a LUMIX when the phone
+     * is on 192.168.0.x (a GH3), else [defaultHost].
+     */
+    fun host(wifi: String?): String = likelyHosts(wifi).firstOrNull() ?: defaultHost
+
+    /** The usual address, for the Connect screen. */
+    val usualAddress: String
+        get() = if (this == PANASONIC) "192.168.54.1 (a GH3: 192.168.0.1)" else defaultHost
 
     /** What the camera's Wi-Fi network is called, for instructions and errors. */
     val ssidHint: String

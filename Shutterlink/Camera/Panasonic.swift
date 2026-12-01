@@ -4,7 +4,7 @@ import UIKit
 // LUMIX Sync. Summary of the protocol (from open-source implementations; GH5 details are partly
 // inferred from the GH5S and other bodies):
 //
-//   Camera at 192.168.54.1. Commands are GET /cam.cgi?mode=…; replies are XML
+//   Camera at 192.168.54.1 (the GH3 at 192.168.0.1). Commands are GET /cam.cgi?mode=…; replies are XML
 //   (<camrply><result>ok</result>…) or CSV ("ok,…"); errors start with "err_".
 //   Pairing: mode=accctrl&type=req_acc&value=<uuid>&value2=<name>. While the camera asks the
 //   user it answers "ok_under_research"; resend every second until it says ok.

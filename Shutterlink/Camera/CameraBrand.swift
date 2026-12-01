@@ -47,7 +47,29 @@ enum CameraBrand: String, CaseIterable, Identifiable {
         switch self {
         case .canon: ["192.168.1.2:8080", "192.168.1.1:8080"]   // shown on the camera as the "CCAPI top URL"
         case .sony: ["192.168.122.1:8080", "192.168.122.1:10000"]
+        case .panasonic: ["192.168.54.1", "192.168.0.1"]          // the GH3's access point is 192.168.0.1
         default: [defaultHost]
+        }
+    }
+
+    /// The likely addresses on the phone's own /24 (a camera's access point puts both on one), or all
+    /// of them when none is.
+    func likelyHosts(forWiFi wifi: String?) -> [String] {
+        let near = wifi.map { wifi in likelyHosts.filter { NetworkInfo.otherNetwork(wifi, host: $0) == nil } } ?? []
+        return near.isEmpty ? likelyHosts : near
+    }
+
+    /// Where the camera should be on the network the phone is on: 192.168.0.1 for a LUMIX when the
+    /// phone is on 192.168.0.x (a GH3), else `defaultHost`.
+    func host(forWiFi wifi: String?) -> String {
+        likelyHosts(forWiFi: wifi).first ?? defaultHost
+    }
+
+    /// The usual address, for the Connect screen.
+    var usualAddress: String {
+        switch self {
+        case .panasonic: "192.168.54.1 (a GH3: 192.168.0.1)"
+        default: defaultHost
         }
     }
 

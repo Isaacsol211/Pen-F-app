@@ -425,6 +425,9 @@ final class CameraModel {
                 debugLog("auto-detect: \(found.brand.rawValue) at \(found.host)")
                 target = found
                 brand = found.brand
+            } else if host.isEmpty, let nearby = await BrandDetector.nearbyHost(for: brand) {
+                debugLog("\(brand.rawValue) answered at \(nearby)")
+                target.host = nearby
             }
             Self.ssidHint = brand.ssidHint
             // The driver talks to the detected address; the saved setting stays as the user left it.
@@ -463,7 +466,9 @@ final class CameraModel {
 
     /// Where the camera should be, to check the phone's Wi-Fi against: like `connectionHost`, but empty
     /// while the brand is still to be detected (the phone's network then decides the brand).
-    var expectedHost: String { activeHost ?? (!host.isEmpty ? host : autoDetectBrand ? "" : brand.defaultHost) }
+    var expectedHost: String {
+        activeHost ?? (!host.isEmpty ? host : autoDetectBrand ? "" : brand.host(forWiFi: NetworkInfo.wifiAddress()))
+    }
 
     /// Hides the camera note, and keeps it hidden for this model from now on.
     func dismissCameraNote() {
