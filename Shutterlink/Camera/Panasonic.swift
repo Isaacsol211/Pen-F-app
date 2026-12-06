@@ -74,6 +74,10 @@ final class PanasonicSession {
     var recmodeReadable = true
     var contentDirectory: URL?
     var lastStreamKick = Date.distantPast
+    /// getstate's sd_memory said "unset": most likely no card, or one the camera can't read. Only used to
+    /// explain a refused shot or an empty card list (a GH3 answered every capture with err_critical and
+    /// its card browser with a fault while it said this), never to warn by itself.
+    var cardMissing = false
 
     /// Stable per-install id; the camera remembers approved phones by it.
     static var uuid: String {
@@ -553,6 +557,7 @@ final class PanasonicDriver: CameraDriver {
             if parts.count == 2, parts[1] > 0 { info.battery = Int((parts[0] / parts[1] * 100).rounded()) }
             else if parts.count == 1 { info.battery = Int(parts[0]) }
         }
+        if let memory = state.value("sd_memory") { lumix.cardMissing = memory.lowercased() == "unset" }
         if let remaining = state.value("remaincapacity").flatMap(Int.init) { info.shotsRemaining = remaining }
         if let temperature = state.value("temperature") {
             info.temperatureWarning = !["", "normal", "off"].contains(temperature.lowercased())
@@ -815,6 +820,17 @@ final class PanasonicDriver: CameraDriver {
             camera.autoSaveLater()
             _ = try? await lumixCommand([("mode", "camcmd"), ("value", "autoreviewunlock")], timeout: 3, log: false)
         } catch {
+            reportShotError(error)
+        }
+    }
+
+    private static let noCard = "The camera says it has no memory card, or can't use the one in it. Check the card, then try again."
+
+    /// A shot the camera refused with err_critical while getstate says there's no card: say that.
+    private func reportShotError(_ error: Error) {
+        if lumix.cardMissing, (error as? PanasonicError)?.code == "err_critical" {
+            camera.lastError = Self.noCard
+        } else {
             camera.report(error)
         }
     }
@@ -837,7 +853,7 @@ final class PanasonicDriver: CameraDriver {
         } catch {
             camera.isShooting = false
             camera.exposureStartedAt = nil
-            camera.report(error)
+            reportShotError(error)
         }
     }
 
@@ -877,7 +893,7 @@ final class PanasonicDriver: CameraDriver {
             camera.images = found.sorted { ($0.date, $0.name) > ($1.date, $1.name) }
             camera.cardFolders = [CardFolder(path: "LUMIX", name: camera.cameraName ?? "LUMIX", count: camera.images.count, isForeign: false)]
         } catch {
-            camera.galleryError = CameraModel.describe(error, host: camera.connectionHost)
+            camera.galleryError = lumix.cardMissing ? Self.noCard : CameraModel.describe(error, host: camera.connectionHost)
         }
     }
 

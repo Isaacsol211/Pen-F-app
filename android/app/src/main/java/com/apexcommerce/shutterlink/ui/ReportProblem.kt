@@ -229,8 +229,11 @@ fun CameraModel.problemReport(note: String, commandListLimit: Int = Int.MAX_VALU
     val lines = mutableListOf("Shutterlink problem report", "", note.trim().ifEmpty { "(no description)" }, "")
     lines += problemDetails()
     lines += listOf("", "Camera log, oldest first:")
+    // A scanned QR code can hold the camera's Wi-Fi password: keep only the layout the log gives
+    // ("… (contents hidden)", see WifiQrCode.shape), which is what a report needs to read a new format.
     lines += log.toList().map { entry ->
-        if (entry.method == "QR") entry.copy(path = "(code left out)", millis = 0).line else entry.line
+        if (entry.method == "QR" && !entry.path.endsWith("(contents hidden)")) entry.copy(path = "(code left out)", millis = 0).line
+        else entry.line
     }
     if (rawCommandList.isNotEmpty()) lines += listOf("", "Command list:", rawCommandList.take(commandListLimit))
     return lines.joinToString("\n")

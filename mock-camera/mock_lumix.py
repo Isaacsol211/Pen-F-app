@@ -70,6 +70,7 @@ WB = ["auto", "daylight", "cloudy", "shade", "flash", "incandescent", "halogen",
 EXPOSURE = [("0" if t == 0 else (f"{t // 3}" if t % 3 == 0 else f"{t}/3")) for t in range(-15, 16)]
 CHOICES = {"iso": ISO, "exposure": EXPOSURE, "whitebalance": WB}   # setsetting types = MockLumix attributes
 STICKY_DRIVE = False   # --sticky-drive: answer ok to drive mode changes but keep the old one (seen on a GM1S)
+NO_CARD = False   # --no-card: getstate says sd_memory unset and capture answers err_critical (a GH3 did this)
 
 # The extra settings, shaped like the real DMC-G7's allmenu (captured Nov 2026): headings with a
 # title id, choices whose sub-items carry value2, cmd_value2="__value__" where the app fills in a
@@ -408,6 +409,7 @@ class CamHandler(QuietHandler):
         cam = self.cam
         cam.last_poll = time.time()
         self.result("ok", f"<state><batt>{cam.battery}/3</batt><cammode>{cam.mode}</cammode>"
+                          f"<sd_memory>{'unset' if NO_CARD else 'set'}</sd_memory>"
                           f"<remaincapacity>{2400 - len(cam.images)}</remaincapacity><temperature>normal</temperature></state>")
 
     # -- settings ----------------------------------------------------------------
@@ -504,6 +506,8 @@ class CamHandler(QuietHandler):
         if cam.mode != "rec":
             return self.result("err_reject")
         if value == "capture":
+            if NO_CARD:
+                return self.result("err_critical")
             if cam.recording:
                 return self.result("err_busy")
             if cam.shutter == BULB:
@@ -726,11 +730,14 @@ def main():
                     help="model the camera reports, e.g. DC-LX100 or DMC-GH4; DMC-G7 serves the real G7's menu")
     ap.add_argument("--sticky-drive", action="store_true",
                     help="answer ok to drive mode changes but keep the old one (a GM1S does this)")
+    ap.add_argument("--no-card", action="store_true",
+                    help="no memory card: getstate says sd_memory unset and capture answers err_critical")
     args = ap.parse_args()
-    global ENCRYPTED, MODEL, STICKY_DRIVE
+    global ENCRYPTED, MODEL, STICKY_DRIVE, NO_CARD
     ENCRYPTED = args.encrypted
     MODEL = args.model
     STICKY_DRIVE = args.sticky_drive
+    NO_CARD = args.no_card
 
     cam = MockLumix(load_frames(), refuse=args.refuse)
     CamHandler.cam = MediaHandler.cam = cam

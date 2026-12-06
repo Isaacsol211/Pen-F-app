@@ -39,15 +39,17 @@ object WifiQrCode {
             val ssid = f["S"]?.takeIf { it.isNotEmpty() } ?: return null
             return WifiCredentials(ssid, f["P"] ?: "")
         }
-        // Olympus / OM System: OIS1,<name>,<password>, each scrambled (see `olympusDecode`). Bodies with
-        // Bluetooth (E-PL10, E-M5 III, OM-1…) show OIS3,<version>,<version>,<name>,<password>,<Bluetooth
-        // name>,<Bluetooth passcode>, scrambled the same way.
+        // Olympus / OM System: OIS1,<name>,<password> (PEN-F), and on bodies with Bluetooth an OIS3 code
+        // with short version fields and the Bluetooth name and passcode around them. Every field is
+        // scrambled (see `olympusDecode`). The layout isn't the same on every body (an E-PL10's code put a
+        // "3" where the name was expected), so the code is read by shape: one- and two-character fields are
+        // versions, the name is the field that reads <model>-P-<serial> (else the first long field), and
+        // the password is the long field after it.
         if (upper.startsWith("OIS")) {
-            val parts = trimmed.split(",")
-            val first = if (upper.startsWith("OIS3")) 3 else 1
-            if (parts.size < first + 2) return null
-            val ssid = olympusDecode(parts[first]).trim().ifEmpty { return null }
-            return WifiCredentials(ssid, olympusDecode(parts[first + 1]).trim())
+            val long = trimmed.split(",").drop(1).map { olympusDecode(it).trim() }.filter { it.length > 2 }
+            val name = long.indexOfFirst { it.contains("-P-") }.takeIf { it >= 0 } ?: 0
+            if (name + 1 >= long.size) return null
+            return WifiCredentials(long[name], long[name + 1])
         }
         // Sony bodies: W01:S:<name>;P:<password>;C:<model>;M:<MAC>; with the name given without its
         // DIRECT- prefix. Not yet checked on a real Sony camera; the fields stay editable.
@@ -59,6 +61,25 @@ object WifiQrCode {
             return WifiCredentials(ssid, password)
         }
         return null
+    }
+
+    /**
+     * A code's layout without its contents, for the request log and problem reports (the code holds the
+     * camera's Wi-Fi password): "OIS3,3,1,<17>,<8>,<12>,<6>" gives each field's length and shows only the
+     * type and one- or two-digit fields (versions); other codes give their type and length.
+     */
+    fun shape(text: String): String {
+        val trimmed = text.trim()
+        if (!trimmed.uppercase().startsWith("OIS")) {
+            return "${trimmed.takeWhile { it != ':' && it != ',' }.take(12)} code, ${trimmed.length} characters"
+        }
+        return trimmed.split(",").mapIndexed { index, field ->
+            when {
+                index == 0 -> if (field.length <= 4) field else "${field.take(4)}<${field.length - 4}>"
+                field.length <= 2 && field.all { it.isDigit() } -> field
+                else -> "<${field.length}>"
+            }
+        }.joinToString(",") + " code"
     }
 
     /**
@@ -204,12 +225,10 @@ suspend fun CameraModel.savedNetwork(saved: SavedCamera): WifiCredentials? {
 
 /** Fills Add a camera from a scanned QR code. Returns false when the code isn't one Shutterlink reads. */
 fun CameraModel.applyScannedCode(text: String): Boolean {
-    // The request log shows the code's format (so a brand's format can be added from a real camera),
+    // The request log shows the code's layout (so a brand's format can be added from a real camera),
     // never the code itself: it holds the camera's Wi-Fi password, and the log can be copied.
     val network = WifiQrCode.parse(text)
-    val trimmed = text.trim()
-    val format = trimmed.takeWhile { it != ':' && it != ',' }.take(12)
-    appendLog(LogEntry(System.currentTimeMillis(), "QR", "$format code, ${trimmed.length} characters (contents hidden)",
+    appendLog(LogEntry(System.currentTimeMillis(), "QR", "${WifiQrCode.shape(text)} (contents hidden)",
         if (network == null) null else 200, 0,
         network?.let { "Wi-Fi ${it.ssid}" } ?: "not a code Shutterlink reads yet"))
     network ?: return false

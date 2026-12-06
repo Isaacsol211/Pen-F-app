@@ -451,15 +451,19 @@ object DriverSelfTest {
         val penf = WifiQrCode.parse("OIS1,GRI1Q1G1UOIV-YZW%,\$/Y/*Z\$/")
         val std = WifiQrCode.parse("WIFI:S:My\\;Cam;T:WPA;P:pass:word;;")
         val sony = WifiQrCode.parse("W01:S:AbCd;P:secret12;C:ILCE-6000;M:00AABBCCDDEE;")
-        // A Bluetooth body's OIS3 code: two version fields, then the name and password, then Bluetooth.
+        // Bluetooth bodies' OIS3 codes, read by shape: two version fields, then the name and password, then
+        // Bluetooth; and one version field (the name not where the first layout had it).
         val ois3 = WifiQrCode.parse("OIS3,3,1,GRI1Q1G1UOIV-YZW%,\$/Y/*Z\$/,x,y")
+        val moved = WifiQrCode.parse("OIS3,3,GRI1Q1G1UOIV-YZW%,\$/Y/*Z\$/")
+        val shape = WifiQrCode.shape("OIS3,3,1,GRI1Q1G1UOIV-YZW%,\$/Y/*Z\$/,x,y")
         check("wifi qr", penf == WifiCredentials("PEN-F-P-BHNA17694", "50703650") &&
-            ois3 == WifiCredentials("PEN-F-P-BHNA17694", "50703650") && WifiQrCode.parse("OIS3,3,1,ABC") == null &&
+            ois3 == WifiCredentials("PEN-F-P-BHNA17694", "50703650") && moved == ois3 &&
+            shape == "OIS3,3,1,<17>,<8>,<1>,<1> code" && WifiQrCode.parse("OIS3,3,1,ABC") == null &&
             WifiQrCode.brand("OIS1,GRI1Q1G1UOIV-YZW%,x") == CameraBrand.OLYMPUS &&
             std == WifiCredentials("My;Cam", "pass:word") && WifiQrCode.brand("WIFI:S:x;;") == null &&
             sony == WifiCredentials("DIRECT-AbCd", "secret12") && WifiQrCode.brand("W01:S:x;P:y;") == CameraBrand.SONY &&
             WifiQrCode.parse("https://example.com") == null,
-            "penf=$penf ois3=$ois3 std=$std sony=$sony")
+            "penf=$penf ois3=$ois3 moved=$moved shape=$shape std=$std sony=$sony")
         val ssid = "SELFTEST-NETWORK"
         CameraWifiPasswords.save(camera, "p@ss word 123", ssid)
         val stored = CameraWifiPasswords.password(camera, ssid)

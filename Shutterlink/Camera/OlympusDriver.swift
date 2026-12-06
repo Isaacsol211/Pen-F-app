@@ -157,13 +157,16 @@ final class OlympusDriver: CameraDriver {
         let pointValue = CameraModel.pointString(camera.pixelPoint(normalized))
         debugLog("tap: point=\(pointValue) lvqty=\(camera.liveViewQuality) frame=\(camera.liveFrame.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "none") focusmode=\(camera.properties["focusmode"]?.value ?? "?")")
         // assignafframe moves the AF target; takeready is a half-press (AF) at that point.
+        let tap = camera.focusTaps
         do {
             let reply = try await client.get("exec_takemotion", [("com", "assignafframe"), ("point", pointValue)])
             debugLog("assignafframe reply: \(String(decoding: reply, as: UTF8.self))")
         } catch {
             debugLog("assignafframe failed: \(error)")
         }
-        guard commands.supports("exec_takemotion", "takeready") else { return }
+        // A busy camera can take seconds to answer; by then a newer tap or a stopped live view makes the
+        // half-press stale (an E-M1 II ran queued ones late and refused them after live view stopped).
+        guard commands.supports("exec_takemotion", "takeready"), tap == camera.focusTaps, camera.liveViewRunning else { return }
         do {
             let reply = try await client.get("exec_takemotion", [("com", "takeready"), ("point", pointValue)])
             debugLog("takeready reply: \(String(decoding: reply, as: UTF8.self))")

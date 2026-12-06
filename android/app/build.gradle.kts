@@ -19,7 +19,7 @@ android {
         minSdk = 29
         targetSdk = 36
         // versionCode only ever goes up: major * 10000 + minor * 100 + build (2.0, first Play build = 20001).
-        versionCode = 20003
+        versionCode = 20004
         versionName = "2.0"
     }
 

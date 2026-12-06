@@ -145,13 +145,16 @@ class OlympusDriver(private val camera: CameraModel) : CameraDriver {
         val (px, py) = camera.pixelPoint(x, y)
         val point = CameraModel.pointString(px, py)
         // assignafframe moves the AF target; takeready is a half-press (AF) at that point.
+        val tap = camera.focusTaps
         try {
             val reply = client.get("exec_takemotion", listOf("com" to "assignafframe", "point" to point))
             debugLog("assignafframe reply: ${String(reply)}")
         } catch (e: Exception) {
             debugLog("assignafframe failed: $e")
         }
-        if (!commands.supports("exec_takemotion", "takeready")) return
+        // A busy camera can take seconds to answer; by then a newer tap or a stopped live view makes the
+        // half-press stale (an E-M1 II ran queued ones late and refused them after live view stopped).
+        if (!commands.supports("exec_takemotion", "takeready") || tap != camera.focusTaps || !camera.liveViewRunning) return
         try {
             client.get("exec_takemotion", listOf("com" to "takeready", "point" to point))
         } catch (e: Exception) {

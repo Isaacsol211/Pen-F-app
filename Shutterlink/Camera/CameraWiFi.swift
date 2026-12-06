@@ -123,17 +123,19 @@ enum WiFiQRCode {
             guard let ssid = fields["S"], !ssid.isEmpty else { return nil }
             return CameraNetwork(ssid: ssid, password: fields["P"] ?? "")
         }
-        // Olympus / OM System: OIS1,<name>,<password>, each scrambled (see `olympusDecode`). Bodies with
-        // Bluetooth (E-PL10, E-M5 III, OM-1…) show OIS3,<version>,<version>,<name>,<password>,<Bluetooth
-        // name>,<Bluetooth passcode>, scrambled the same way.
+        // Olympus / OM System: OIS1,<name>,<password> (PEN-F), and on bodies with Bluetooth an OIS3 code
+        // with short version fields and the Bluetooth name and passcode around them. Every field is
+        // scrambled (see `olympusDecode`). The layout isn't the same on every body (an E-PL10's code put a
+        // "3" where the name was expected), so the code is read by shape: one- and two-character fields are
+        // versions, the name is the field that reads <model>-P-<serial> (else the first long field), and
+        // the password is the long field after it.
         if trimmed.uppercased().hasPrefix("OIS") {
-            let parts = trimmed.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-            let first = trimmed.uppercased().hasPrefix("OIS3") ? 3 : 1
-            guard parts.count >= first + 2 else { return nil }
-            let ssid = olympusDecode(parts[first]).trimmingCharacters(in: .whitespacesAndNewlines)
-            let password = olympusDecode(parts[first + 1]).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !ssid.isEmpty else { return nil }
-            return CameraNetwork(ssid: ssid, password: password)
+            let long = trimmed.split(separator: ",", omittingEmptySubsequences: false).dropFirst()
+                .map { olympusDecode(String($0)).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { $0.count > 2 }
+            guard let name = long.firstIndex(where: { $0.contains("-P-") }) ?? (long.isEmpty ? nil : 0),
+                  name + 1 < long.count else { return nil }
+            return CameraNetwork(ssid: long[name], password: long[name + 1])
         }
         // Sony bodies: W01:S:<name>;P:<password>;C:<model>;M:<MAC>; with the name given without its
         // DIRECT- prefix. Not yet checked on a real Sony camera; the fields stay editable.
@@ -144,6 +146,21 @@ enum WiFiQRCode {
             return CameraNetwork(ssid: ssid, password: password)
         }
         return nil
+    }
+
+    /// A code's layout without its contents, for the request log and problem reports (the code holds the
+    /// camera's Wi-Fi password): "OIS3,3,1,<17>,<8>,<12>,<6>" gives each field's length and shows only the
+    /// type and one- or two-digit fields (versions); other codes give their type and length.
+    static func shape(of text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.uppercased().hasPrefix("OIS") else {
+            return "\(trimmed.prefix { $0 != ":" && $0 != "," }.prefix(12)) code, \(trimmed.count) characters"
+        }
+        let fields = trimmed.split(separator: ",", omittingEmptySubsequences: false).enumerated().map { index, field in
+            if index == 0 { return field.count <= 4 ? String(field) : "\(field.prefix(4))<\(field.count - 4)>" }
+            return field.count <= 2 && field.allSatisfy(\.isNumber) ? String(field) : "<\(field.count)>"
+        }
+        return fields.joined(separator: ",") + " code"
     }
 
     /// Olympus scrambles the name and password by mirroring each character in this alphabet (first ↔
@@ -265,12 +282,10 @@ extension CameraModel {
 
     /// Fills Add a camera from a scanned QR code. Returns false when the code isn't one Shutterlink reads.
     func applyScannedCode(_ text: String) -> Bool {
-        // The request log shows the code's format (so a brand's format can be added from a real camera),
+        // The request log shows the code's layout (so a brand's format can be added from a real camera),
         // never the code itself: it holds the camera's Wi-Fi password, and the log can be copied.
         let network = WiFiQRCode.parse(text)
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let format = trimmed.prefix { $0 != ":" && $0 != "," }.prefix(12)
-        appendLog(LogEntry(date: Date(), method: "QR", path: "\(format) code, \(trimmed.count) characters (contents hidden)",
+        appendLog(LogEntry(date: Date(), method: "QR", path: "\(WiFiQRCode.shape(of: text)) (contents hidden)",
                            status: network == nil ? nil : 200, millis: 0,
                            summary: network.map { "Wi-Fi \($0.ssid)" } ?? "not a code Shutterlink reads yet"))
         guard let network else { return false }

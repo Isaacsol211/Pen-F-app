@@ -98,9 +98,10 @@ extension CameraModel {
         ]
         if let lastError { lines.append("Last error: \(lastError)") }
         lines += ["", "Camera log, oldest first:"]
-        // A scanned QR code can hold the camera's Wi-Fi password.
+        // A scanned QR code can hold the camera's Wi-Fi password: keep only the layout the log gives
+        // ("… (contents hidden)", see WiFiQRCode.shape), which is what a report needs to read a new format.
         lines += log.map { entry in
-            guard entry.method == "QR" else { return entry.line }
+            guard entry.method == "QR", !entry.path.hasSuffix("(contents hidden)") else { return entry.line }
             return LogEntry(date: entry.date, method: "QR", path: "(code left out)", status: entry.status,
                             millis: 0, summary: entry.summary).line
         }

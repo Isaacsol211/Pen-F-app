@@ -676,8 +676,12 @@ final class CameraModel {
             return
         }
         guard capabilities.tapToFocus else { return }
+        focusTaps += 1
         await driver.focus(at: normalized)
     }
+
+    /// Counts focus taps, so a driver can drop a tap's later steps once a newer tap has come in.
+    @ObservationIgnored var focusTaps = 0
 
     func clearFocus() async {
         focusPoint = nil

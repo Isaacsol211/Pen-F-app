@@ -681,9 +681,13 @@ class CameraModel private constructor(val context: Context) {
             shutterPressed()
             shutterReleased()
         } else if (capabilities.tapToFocus) {
+            focusTaps++
             driver.focus(nx, ny)
         }
     }
+
+    /** Counts focus taps, so a driver can drop a tap's later steps once a newer tap has come in. */
+    var focusTaps = 0
 
     suspend fun clearFocus() {
         focusPoint = null
@@ -923,6 +927,16 @@ class CameraModel private constructor(val context: Context) {
         if (on && liveViewQuality != sharp && sharp in availableLiveViewSizes) {
             liveViewBeforeLoupe = liveViewQuality
             changeLiveViewQuality(sharp)
+            // Some bodies can't send that size quickly (an E-M1 II managed under 2 frames a second, which
+            // also held up its focus replies), so while frames crawl the loupe steps down a size.
+            var current = sharp
+            for (size in listOf("1024x0768", "0800x0600").filter { it in availableLiveViewSizes }) {
+                delay(4000)
+                val crawling = fps < 3 || (lastFrameAt?.let { System.currentTimeMillis() - it > 1500 } ?: true)
+                if (liveViewBeforeLoupe == null || liveViewQuality != current || !liveViewRunning || !crawling) return
+                changeLiveViewQuality(size)
+                current = size
+            }
         } else if (!on) {
             val previous = liveViewBeforeLoupe ?: return
             liveViewBeforeLoupe = null

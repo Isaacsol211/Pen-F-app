@@ -62,12 +62,22 @@ extension CameraModel {
 
     // MARK: - Focus loupe
 
-    /// The loupe needs detail: switch to 1280×960 while it's open, then go back.
+    /// The loupe needs detail: switch to 1280×960 while it's open, then go back. Some bodies can't send
+    /// that size quickly (an E-M1 II managed under 2 frames a second, which also held up its focus
+    /// replies), so while frames crawl the loupe steps down to the next sizes the camera offers.
     func setLoupe(_ on: Bool) async {
         let sharp = "1280x0960"
         if on, liveViewQuality != sharp, capabilities.liveViewSizes.contains(sharp) {
             liveViewBeforeLoupe = liveViewQuality
             await changeLiveViewQuality(sharp)
+            var current = sharp
+            for size in ["1024x0768", "0800x0600"] where capabilities.liveViewSizes.contains(size) {
+                try? await Task.sleep(for: .seconds(4))
+                let crawling = fps < 3 || lastFrameAt.map { Date().timeIntervalSince($0) > 1.5 } ?? true
+                guard liveViewBeforeLoupe != nil, liveViewQuality == current, liveViewRunning, crawling else { return }
+                await changeLiveViewQuality(size)
+                current = size
+            }
         } else if !on, let previous = liveViewBeforeLoupe {
             liveViewBeforeLoupe = nil
             await changeLiveViewQuality(previous)

@@ -32,6 +32,8 @@ import kotlin.math.roundToInt
 //   Exposure values are APEX × 256 written "n/256": f-number = 2^(n/512), time = 2^(-n/256).
 //   Photos: UPnP ContentDirectory on port 60606; files on port 50001.
 
+private const val NO_CARD = "The camera says it has no memory card, or can't use the one in it. Check the card, then try again."
+
 class PanasonicException(val code: String, val command: String) : Exception() {
     override val message: String
         get() = when (code) {
@@ -85,6 +87,12 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
     private var recmodeReadable = true
     private var contentDirectory: String? = null
     private var lastStreamKick = 0L
+    /**
+     * getstate's sd_memory said "unset": most likely no card, or one the camera can't read. Only used to
+     * explain a refused shot or an empty card list (a GH3 answered every capture with err_critical and
+     * its card browser with a fault while it said this), never to warn by itself.
+     */
+    private var cardMissing = false
     /** The camera stops streaming unless it hears from the app regularly. */
     private var keepAlive: Job? = null
 
@@ -580,6 +588,7 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
             if (parts.size == 2 && parts[1] > 0) info = info.copy(battery = (parts[0] / parts[1] * 100).roundToInt())
             else if (parts.size == 1) info = info.copy(battery = parts[0].toInt())
         }
+        state.value("sd_memory")?.let { cardMissing = it.lowercase() == "unset" }
         state.value("remaincapacity")?.toIntOrNull()?.let { info = info.copy(shotsRemaining = it) }
         state.value("temperature")?.let { info = info.copy(temperatureWarning = it.lowercase() !in setOf("", "normal", "off")) }
         if (info != camera.liveInfo) camera.liveInfo = info
@@ -814,7 +823,7 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
         camera.isShooting = true
         val seconds = camera.startTimedExposure()
         try {
-            lumixCommand(listOf("mode" to "camcmd", "value" to "capture"), timeout = 10.0)
+            capture()
             // capture returns straight away; keep the countdown honest for long exposures.
             if (seconds >= 1) delay(((seconds + 0.5) * 1000).toLong())
             camera.shotCounter++
@@ -832,9 +841,18 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
         }
     }
 
+    /** A shot the camera refuses with err_critical while getstate says there's no card: say that. */
+    private suspend fun capture() {
+        try {
+            lumixCommand(listOf("mode" to "camcmd", "value" to "capture"), timeout = 10.0)
+        } catch (e: PanasonicException) {
+            if (cardMissing && e.code == "err_critical") throw IllegalStateException(NO_CARD) else throw e
+        }
+    }
+
     /** Bulb: first tap opens the shutter, second tap closes it. */
     override suspend fun toggleOpenExposure() = camera.toggleBulb(
-        start = { lumixCommand(listOf("mode" to "camcmd", "value" to "capture"), timeout = 10.0) },
+        start = { capture() },
         stop = { lumixCommand(listOf("mode" to "camcmd", "value" to "capture_cancel")) },
         afterStop = { camera.autoSaveLater() },
     )
@@ -865,7 +883,7 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
             camera.images = found.sortedWith(compareByDescending<CameraImage> { it.date }.thenByDescending { it.name })
             camera.cardFolders = listOf(CardFolder("LUMIX", camera.cameraName ?: "LUMIX", camera.images.size, isForeign = false))
         } catch (e: Exception) {
-            camera.galleryError = camera.describe(e, camera.connectionHost)
+            camera.galleryError = if (cardMissing) NO_CARD else camera.describe(e, camera.connectionHost)
         }
     }
 

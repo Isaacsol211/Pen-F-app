@@ -154,6 +154,14 @@ enum DriverSelfTest {
         check("scene rules", night == "astro" && moon == "moon" && water == "water-nd" && bird == "bird"
                 && (clipping.contains("clipping") || camera.exposureChange(thirds: -2) == nil),
               "night=\(night) moon=\(moon) water=\(water) bird=\(bird) clipping=\(clipping)")
+        // Olympus Wi-Fi codes are read by shape: the PEN-F's OIS1 layout, OIS3 with two versions, and OIS3
+        // with one (the name not where the first OIS3 layout had it).
+        let penF = CameraNetwork(ssid: "PEN-F-P-BHNA17694", password: "50703650")
+        let codes = ["OIS1,GRI1Q1G1UOIV-YZW%,$/Y/*Z$/", "OIS3,3,1,GRI1Q1G1UOIV-YZW%,$/Y/*Z$/,x,y", "OIS3,3,GRI1Q1G1UOIV-YZW%,$/Y/*Z$/"]
+        let read = codes.map(WiFiQRCode.parse)
+        let shape = WiFiQRCode.shape(of: codes[1])
+        check("wifi codes", read.allSatisfy { $0 == penF } && WiFiQRCode.parse("OIS3,3,1,ABC") == nil && shape == "OIS3,3,1,<17>,<8>,<1>,<1> code",
+              "\(read.map { $0?.ssid ?? "nil" }) shape=\(shape)")
         await wait(8) { camera.sceneSignals != nil }
         check("scene analysis", camera.sceneSignals != nil,
               (camera.sceneSignals?.labels.sorted { $0.value > $1.value }.prefix(3).map { "\($0.key) \(String(format: "%.2f", $0.value))" } ?? []).joined(separator: ", ")
