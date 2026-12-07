@@ -193,7 +193,7 @@ struct ToolTiles: View {
 }
 
 /// A tool in the inspector (design 502): its name on a small tile, white when it is on; a lock for a
-/// locked Pro tool, ↗ for one that opens a panel.
+/// locked tool, ↗ for one that opens a panel.
 struct ToolTextTile: View {
     let item: ToolItem
 
@@ -220,7 +220,7 @@ struct ToolTextTile: View {
         .feedback(.select, trigger: item.on)
         .accessibilityLabel(item.title)
         .accessibilityValue(item.opens ? "" : (item.on ? "On" : "Off"))
-        .accessibilityHint(item.locked ? "Part of Shutterlink Pro" : (item.opens ? "Opens \(item.title)" : ""))
+        .accessibilityHint(item.locked ? "Needs Shutterlink unlocked" : (item.opens ? "Opens \(item.title)" : ""))
     }
 }
 

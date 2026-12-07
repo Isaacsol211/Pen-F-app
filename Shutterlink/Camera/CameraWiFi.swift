@@ -264,6 +264,7 @@ extension CameraModel {
 
     /// The Add a camera sheet's Connect: joins the typed or scanned network first when there is one.
     func joinAndConnect() async {
+        guard await mayConnect() else { return }
         let network = CameraNetwork(ssid: wifiSSID.trimmingCharacters(in: .whitespacesAndNewlines),
                                     password: wifiPassword)
         guard CameraWiFi.canJoin, !network.ssid.isEmpty else {

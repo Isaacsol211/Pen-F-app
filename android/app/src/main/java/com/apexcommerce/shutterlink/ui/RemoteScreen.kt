@@ -513,6 +513,8 @@ private fun MoreSheet(
         if (camera.capabilities.clockSync) MoreRow("Sync camera clock") {
             scope.launch { if (camera.syncClock()) camera.showToast("Camera clock set to this phone") }
         }
+        MoreRow("Shutterlink", value = com.apexcommerce.shutterlink.billing.AppUnlock.get(androidx.compose.ui.platform.LocalContext.current).statusText,
+            valueColor = Theme.accent, chevron = true) { camera.showUnlock = true }
         MoreRow("All camera settings", chevron = true, onClick = allSettings)
         MoreRow("Request log", chevron = true, onClick = log)
         MoreRow("Report a problem", chevron = true, onClick = report)

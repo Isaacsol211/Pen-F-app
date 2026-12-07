@@ -43,6 +43,7 @@ struct GalleryView: View {
                         browser(workspace: false)
                             // A flat black bar, as designed, not system glass.
                             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+                            .background(Theme.background.ignoresSafeArea())
                     }
                 }
                 .navigationTitle(camera.images.isEmpty ? "On the card" : "On the card · \(camera.images.count)")
@@ -181,8 +182,10 @@ struct GalleryView: View {
             RawImportBar()
             selectionRows(count: count, busy: busy, allPicked: allPicked)
         }
-        .background(Theme.background.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
+        // Out to the screen's side edges too: on the unfolded iPhone Duo the status column leaves a
+        // safe area on the right, which showed as a gap beside the bar.
+        .background(Theme.background.ignoresSafeArea(edges: [.bottom, .horizontal]))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1).ignoresSafeArea(edges: .horizontal) }
     }
 
     private func selectionRows(count: Int, busy: Bool, allPicked: Bool) -> some View {
@@ -290,8 +293,10 @@ struct GalleryView: View {
                 .padding(.bottom, 4)
             }
         }
-        .background(Theme.background.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
+        // Out to the screen's side edges too: on the unfolded iPhone Duo the status column leaves a
+        // safe area on the right, which showed as a gap beside the bar.
+        .background(Theme.background.ignoresSafeArea(edges: [.bottom, .horizontal]))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1).ignoresSafeArea(edges: .horizontal) }
     }
 
     /// `selects`: a tap shows the photo in the preview pane (the workspace split) instead of opening it.
@@ -425,7 +430,7 @@ private struct FolderHeader: View {
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .padding(.bottom, 8)
-        .background(Theme.background.opacity(0.92))
+        .background(Theme.background.opacity(0.92).ignoresSafeArea(edges: .horizontal))
     }
 }
 
@@ -442,7 +447,8 @@ private struct FilmStrip<Content: View>: View {
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 2)
-        .background(Color(hex: 0x161513))
+        // Out to the screen's sides, past the unfolded iPhone Duo's status column.
+        .background(Color(hex: 0x161513).ignoresSafeArea(edges: .horizontal))
     }
 
     private var holes: some View {

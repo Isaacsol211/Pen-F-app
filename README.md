@@ -275,40 +275,29 @@ stacks aren't saved one by one, so a time-lapse doesn't fill Photos.
 - **LUMIX:** the camera can't send files during live view, so new photos are saved the next time you open
   the card.
 
-### Shutterlink Pro
+### Free trial and unlock
 
-Free does what the camera makers' own apps do, better and for every brand. Pro ($9.99, once) is
-what they can't do. One purchase covers iPhone, iPad and Mac (universal purchase).
+Shutterlink is a free download with a **30-day free trial**; after it, one purchase (**$4.99**, the
+price point closest to $5) unlocks it for good. No subscription. Connecting to a camera needs the
+trial or the unlock (`CameraModel.mayConnect`); the Apple Watch remote follows the phone.
 
-- **Pro:** Presets (Astro, Moon, Fireworks, Landscape, Action, Macro, Star trails, Undo, My
-  presets), Interval and day-to-night ramping, Bracket and focus stacking, ND filter, expose to the
-  right, Motion trigger, High Res helper, the Apple Watch remote, and scene suggestions that run a
-  setup (the ones that change one setting, such as exposure, ISO or white balance, stay free).
-- **Free:** everything else, including Wi-Fi joining, auto-save and geotagging.
-- **Trial:** a free non-consumable, `com.apexcommerce.shutterlink.pro.trial` ("7-Day Pro Trial"),
-  unlocks Pro for 7 days from its purchase date. This is the guideline 3.1.1 way to try a one-time
-  purchase.
-- **Purchase:** `com.apexcommerce.shutterlink.pro`, a non-consumable at $9.99.
-- **Early users keep Pro:** anyone whose original install was 1.0 (builds 1–4 on iOS) gets Pro. So
-  every Pro build must be 5 or later (1.1 (5) is the first). On the Mac the check is "first
-  installed before 1.1". This only applies to production installs, not TestFlight or Xcode.
-- **TestFlight:** until the Pro product exists in App Store Connect, TestFlight builds unlock Pro so
-  testers can try the Pro tools. After that, testers use the real trial and purchase in the sandbox,
-  where nothing is charged.
-- Locked tools show a lock and open the Pro screen. The ⋯ menu shows the Pro status. Without Pro
-  the Watch says the remote is part of Pro. All of it hangs off `ShutterlinkPro.shared.isUnlocked`
-  (`Camera/ShutterlinkPro.swift`).
+**iOS, iPadOS, Mac** (`Camera/AppUnlock.swift`, rules in `Camera/UnlockState.swift`):
+- **Trial:** `com.apexcommerce.shutterlink.trial30`, a free non-consumable (guideline 3.1.1). It runs
+  30 × 24 h from its `originalPurchaseDate` and ends by itself, nothing charged.
+- **Unlock:** `com.apexcommerce.shutterlink.unlock`, a non-consumable, universal purchase.
+- **Early users** whose original install was 1.0 (iOS builds 1–4; Mac: before 1.1) stay unlocked
+  (production installs only).
+- **TestFlight:** unlocked until the unlock product exists in App Store Connect; BETA builds always.
+- **Testing:** Edit Scheme ▸ Run ▸ Options ▸ StoreKit Configuration ▸ `Shutterlink.storekit`, and
+  launch with `-unlock store`. Debug builds are unlocked; `-unlock locked|trial` pins a state.
+  `scripts/test-unlock.sh` runs the rule tests.
 
-**Testing.**
-- **In Xcode:** Product ▸ Scheme ▸ Edit Scheme ▸ Run ▸ Options ▸ StoreKit Configuration ▸
-  `Shutterlink.storekit` tests the trial, the purchase and Restore without App Store Connect.
-- **Debug builds** (from Xcode or installed from the Mac) have Pro unlocked. Launch with `-pro locked` or `-pro trial` to try the locks, or `-pro store` for the App Store logic (e.g. with Shutterlink.storekit).
-
-**Before release.**
-1. The Account Holder accepts the Paid Apps Agreement and adds banking and tax.
-2. In App Store Connect, create the two in-app purchases with the IDs above: the trial at Free, Pro
-   at $9.99.
-3. Submit both with the 1.1 build.
+**Android** (`billing/AppUnlock.kt`, rules in `billing/UnlockRules.kt`): Play one-time products have
+no free trial, so the trial is kept by the app: 30 days from the earlier of the first launch (saved,
+and kept by Android backup) and the Play install time. The unlock is the one-time product
+`shutterlink_unlock` through Play Billing; purchases are acknowledged, pending ones wait, and
+Restore asks Play again. `-Pbeta` builds (closed testing) are unlocked. Rule tests:
+`./gradlew :app:testDebugUnitTest`.
 
 ### Friends: try this first
 

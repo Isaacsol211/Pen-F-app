@@ -1,20 +1,24 @@
 import SwiftUI
 
-/// Opens the Pro screen; `feature` is the locked tool that asked for it.
-struct ProPrompt: Identifiable {
+/// Opens the unlock screen; `feature` is the locked tool that asked for it.
+struct UnlockPrompt: Identifiable {
     let id = UUID()
     let feature: String?
 }
 
-/// What Pro adds, the trial, the purchase and Restore. Opened from a locked tool (`feature` names it)
-/// or the ⋯ menu.
-struct ProView: View {
+/// The 30-day free trial, the lifetime unlock and Restore. Opens when connecting is turned away
+/// (trial not started or ended), from a locked tool (`feature` names it) or from the ⋯ menu.
+/// App Review guideline 3.1.1: it says how long the trial is and that it ends without a charge.
+struct UnlockView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var pro = ShutterlinkPro.shared
+    @State private var pro = AppUnlock.shared
     /// The locked tool that opened this, e.g. "Astro".
     var feature: String?
 
     private static let features: [(icon: String, title: String, detail: String)] = [
+        ("camera.aperture", "Every brand, the whole remote",
+         "Olympus, OM System, LUMIX, Nikon, Canon and Sony: live view, every exposure setting, the shutter, video, Bulb and Live Composite"),
+        ("photo.on.rectangle", "Your card, on your phone", "Browse, save and auto-save, with geotags and Wi-Fi joining in one tap"),
         ("wand.and.stars", "One-tap setups",
          "Astro, Moon, Fireworks, Landscape, Action, Macro and Star trails set the whole exposure in one tap. Undo, and save your own"),
         ("timer", "Time-lapse", "Interval timer with day-to-night ramping"),
@@ -49,14 +53,10 @@ struct ProView: View {
                             .hairRow()
                         }
                     }
-                    Label("Nikon, Canon and Sony are in beta: so far tried only on test cameras, not real bodies. Use the free trial to check yours works before buying.",
+                    Label("Nikon, Canon and Sony are in beta: so far tried only on test cameras, not real bodies. Use the free trial to check yours works before you buy.",
                           systemImage: "flask")
                         .font(.footnote)
                         .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Free stays free: connecting to every brand, live view, all exposure settings, the shutter, video, Bulb and Live Composite, the card browser, saving, auto-save, geotagging and Wi-Fi joining.")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: 560, alignment: .leading)
@@ -73,7 +73,7 @@ struct ProView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 8) {
                         ApertureMark().frame(width: 22, height: 22)
-                        Text("Shutterlink Pro").font(.system(size: 15, weight: .semibold))
+                        Text("Shutterlink").font(.system(size: 15, weight: .semibold))
                     }
                     .fixedSize()
                     .accessibilityElement(children: .combine)
@@ -94,17 +94,30 @@ struct ProView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let feature, !pro.isUnlocked {
-                Text("\(feature) is part of Shutterlink Pro")
+                Text(pro.trialUsed ? "Your free trial has ended" : "\(feature) is part of Shutterlink")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.accent)
             }
-            SolidHeadline(pro.isUnlocked ? "Pro is\nunlocked" : "The tools that do\nthe work for you",
-                          size: pro.isUnlocked ? 72 : 48, color: pro.isUnlocked ? Theme.green : Theme.text)
-            Text(pro.isUnlocked ? pro.statusText : "One purchase for iPhone, iPad and Mac. Yours to keep, no subscription.")
+            if !pro.isUnlocked && feature == nil && pro.trialUsed {
+                Text("Your free trial has ended")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+            }
+            SolidHeadline(headline, size: pro.isUnlocked && !pro.inTrial ? 72 : 48,
+                          color: pro.isUnlocked && !pro.inTrial ? Theme.green : Theme.text)
+            Text(pro.isUnlocked ? pro.statusText
+                 : "\(AppUnlock.trialDays) days free, then one purchase for iPhone, iPad, Mac and Apple Watch. Yours to keep, no subscription.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
         }
         .padding(.top, 8)
+    }
+
+    private var headline: String {
+        if pro.isUnlocked && !pro.inTrial { return "Shutterlink is\nunlocked" }
+        if pro.inTrial { return "Enjoying\nthe trial?" }
+        if pro.trialUsed { return "Keep shooting\nwith Shutterlink" }
+        return "Try everything\nfree for \(AppUnlock.trialDays) days"
     }
 
     @ViewBuilder private var actions: some View {
@@ -128,10 +141,10 @@ struct ProView: View {
                             if pro.isUnlocked { dismiss() }
                         }
                     } label: {
-                        Text("Try free for \(ShutterlinkPro.trialDays) days").frame(maxWidth: .infinity)
+                        Text("Start \(AppUnlock.trialDays)-day free trial").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.accent)
-                    .disabled(pro.busy || pro.products[ShutterlinkPro.trialID] == nil)
+                    .disabled(pro.busy || pro.products[AppUnlock.trialID] == nil)
                 }
                 let buy = Button {
                     Task {
@@ -139,9 +152,9 @@ struct ProView: View {
                         if pro.purchased { dismiss() }
                     }
                 } label: {
-                    Text(pro.priceText.map { "Buy Pro · \($0)" } ?? "Buy Pro").frame(maxWidth: .infinity)
+                    Text(pro.priceText.map { "Unlock for good · \($0)" } ?? "Unlock for good").frame(maxWidth: .infinity)
                 }
-                .disabled(pro.busy || pro.products[ShutterlinkPro.proID] == nil)
+                .disabled(pro.busy || pro.products[AppUnlock.unlockID] == nil)
                 // The trial is the main button until it's used; then buying is.
                 if pro.trialUsed {
                     buy.buttonStyle(.accent)
@@ -162,7 +175,7 @@ struct ProView: View {
                         .foregroundStyle(Theme.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if !pro.trialUsed {
-                    Text("The trial is free and doesn't renew or charge you. After \(ShutterlinkPro.trialDays) days the Pro tools lock until you buy.")
+                    Text("The \(AppUnlock.trialDays)-day trial is free. It isn't a subscription: it ends by itself and nothing is charged. After it, connecting to a camera needs the one-time unlock\(pro.priceText.map { " (\($0))" } ?? "").")
                         .font(.caption)
                         .foregroundStyle(Theme.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)

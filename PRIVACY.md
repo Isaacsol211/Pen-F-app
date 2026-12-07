@@ -31,11 +31,11 @@ Shutterlink Remote for Android works the same way, with these differences:
 - **Wi-Fi.** Joining the camera's Wi-Fi uses the Nearby devices permission (Android 13 and later) or location (Android 10 to 12). The network name and password stay on your phone, the password encrypted with a key in the Android Keystore.
 - **Photos.** Downloaded pictures go to Pictures ▸ Shutterlink on your phone, RAW files to Download ▸ Shutterlink ▸ RAW.
 - **Report a problem.** Works the same as on iPhone: nothing is sent unless you send the email yourself.
-- **Purchases.** The Android app has no purchases yet.
+- **Purchases.** The free trial and the unlock go through Google Play. Google handles the payment; we don't receive your name or payment details. The app keeps the date of its first launch on your phone to count the free trial.
 
 ## Purchases
 
-Shutterlink Pro and its free trial are bought through Apple's App Store. Apple handles the payment; we don't receive your name, payment details or Apple Account. The app only asks the App Store whether Pro is unlocked on this device.
+Shutterlink's free trial and its unlock are bought through Apple's App Store (on Android, Google Play). The store handles the payment; we don't receive your name, payment details or account. The app only asks the store whether Shutterlink is unlocked or in its trial on this device.
 
 ## If you contact us
 

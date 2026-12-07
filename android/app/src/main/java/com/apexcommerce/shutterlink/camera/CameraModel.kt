@@ -97,6 +97,8 @@ class CameraModel private constructor(val context: Context) {
     var connectingTo: SavedCamera? = null
     var status by mutableStateOf<String?>(null)
     var lastError by mutableStateOf<String?>(null)
+    /** Set when connecting was turned away because the free trial has ended: the unlock screen opens. */
+    var showUnlock by mutableStateOf(false)
     var cameraName by mutableStateOf<String?>(null)
     var commands = CommandList()
     var rawCommandList by mutableStateOf("")
@@ -381,6 +383,7 @@ class CameraModel private constructor(val context: Context) {
     /** Connects; with a deadline, keeps trying until then (e.g. while the phone joins the camera's Wi-Fi). */
     suspend fun connect(waitUntil: Long? = null) {
         if (phase != ConnectionPhase.DISCONNECTED) return
+        if (!mayConnect()) return
         while (true) {
             connectOnce()
             if (phase != ConnectionPhase.DISCONNECTED || waitUntil == null || System.currentTimeMillis() >= waitUntil) return
@@ -396,6 +399,13 @@ class CameraModel private constructor(val context: Context) {
                 return
             }
         }
+    }
+
+    /** Connecting to a camera needs the free trial or the unlock; otherwise the unlock screen opens. */
+    fun mayConnect(): Boolean {
+        if (com.apexcommerce.shutterlink.billing.AppUnlock.get(context).isUnlocked) return true
+        showUnlock = true
+        return false
     }
 
     fun connectInBackground() {
