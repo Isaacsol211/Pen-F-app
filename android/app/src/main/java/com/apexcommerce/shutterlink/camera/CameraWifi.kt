@@ -212,6 +212,8 @@ suspend fun CameraModel.joinAndConnect() {
 
 /** Joins `network` first when there is one, then connects, giving the phone 30 s to get onto it. */
 suspend fun CameraModel.joinAndConnect(network: WifiCredentials?) {
+    // Before joining the camera's Wi-Fi, which would cut Google Play off.
+    if (!mayConnect()) return
     if (network == null) connect()
     else if (join(network)) connect(waitUntil = System.currentTimeMillis() + 30_000)
 }

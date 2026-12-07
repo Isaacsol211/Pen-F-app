@@ -86,9 +86,9 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             return s
         }
         s.cameraName = camera.cameraName
-        // The Watch remote is part of Shutterlink Pro.
-        guard ShutterlinkPro.shared.isUnlocked else {
-            s.message = "The Watch remote is part of Shutterlink Pro. Try it free in the iPhone app"
+        // The Watch remote follows the iPhone: it works while Shutterlink is unlocked or in its free trial.
+        guard AppUnlock.shared.isUnlocked else {
+            s.message = "Start the free trial or unlock Shutterlink in the iPhone app"
             return s
         }
         s.battery = camera.liveInfo.battery
@@ -148,9 +148,9 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     private func handle(_ command: WatchCommand, delay: Double, value: String?, on: Bool) {
         guard let camera else { return }
         if command != .preview && command != .hello { debugLog("watch: \(command.rawValue) delay=\(delay) value=\(value ?? "-")") }
-        if [.shutter, .setEV].contains(command) || (command == .preview && on), !ShutterlinkPro.shared.isUnlocked {
+        if [.shutter, .setEV].contains(command) || (command == .preview && on), !AppUnlock.shared.isUnlocked {
             previewOn = false
-            flash("The Watch remote is part of Shutterlink Pro")
+            flash("Unlock Shutterlink in the iPhone app")
             return
         }
         switch command {

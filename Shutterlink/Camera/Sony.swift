@@ -87,7 +87,7 @@ final class SonyDriver: CameraDriver {
         if Self.isNewerBody(camera.cameraName ?? "") {
             camera.cameraNote = "Shutterlink uses Sony's older remote control (Smart Remote / Ctrl w/ Smartphone). "
                 + "Newer bodies like this one use Creators' App instead and may allow only some of it, or none. "
-                + "Try it before buying Pro, and tell us what works."
+                + "Try it in the free trial before you buy, and tell us what works."
         }
         if let info = try? await call("getApplicationInfo") {
             camera.rawCommandList = "Application: \(info.map { "\($0)" }.joined(separator: " "))\n"

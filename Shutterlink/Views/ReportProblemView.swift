@@ -89,7 +89,7 @@ extension CameraModel {
             "",
             note.isEmpty ? "(no description)" : note,
             "",
-            "App: \(ReportProblemView.appVersion), Pro: \(ShutterlinkPro.shared.statusText)",
+            "App: \(ReportProblemView.appVersion), Unlock: \(AppUnlock.shared.statusText)",
             "Device: \(Self.deviceModel), \(Platform.os) \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "Camera: \(cameraName ?? "not connected"), brand \(autoDetectBrand ? "automatic (\(brand.rawValue))" : brand.rawValue), address \(host.isEmpty ? "default" : host)",
             "Model table: \(profile?.name ?? "not in the table")",

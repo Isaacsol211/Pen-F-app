@@ -8,7 +8,7 @@ struct ShutterlinkApp: App {
     #endif
 
     init() {
-        ShutterlinkPro.shared.start()
+        AppUnlock.shared.start()
         Feedback.registerDefaults()
         #if targetEnvironment(macCatalyst)
         // Start finding out which interface is Wi-Fi (not always en0 on a Mac).
@@ -48,6 +48,8 @@ struct RootView: View {
         .modifier(FeedbackObserver())
         .background(Theme.background.ignoresSafeArea())
         .overlay { LaunchHandoff() }
+        // Connecting needs the free trial or the unlock (CameraModel.mayConnect).
+        .dScreen(isPresented: Bindable(camera).showUnlock) { UnlockView() }
         .onChange(of: scenePhase) { camera.scenePhaseChanged($1) }
         #if targetEnvironment(macCatalyst)
         // The Mac window is resizable, but never smaller than the workspace layouts need (a short side of

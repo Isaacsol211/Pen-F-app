@@ -3,18 +3,18 @@
   "nonRenewingSubscriptions" : [ ],
   "products" : [
     {
-      "displayPrice" : "9.99",
+      "displayPrice" : "4.99",
       "familyShareable" : true,
       "internalID" : "5E1D0C7B",
       "localizations" : [
         {
-          "description" : "Setups, time-lapse, bracketing and focus stacks, exposure tools, the Watch remote and more.",
-          "displayName" : "Shutterlink Pro",
+          "description" : "Every camera, every tool. Yours for good.",
+          "displayName" : "Shutterlink Unlock",
           "locale" : "en_US"
         }
       ],
-      "productID" : "com.apexcommerce.shutterlink.pro",
-      "referenceName" : "Shutterlink Pro",
+      "productID" : "com.apexcommerce.shutterlink.unlock",
+      "referenceName" : "Shutterlink Lifetime Unlock",
       "type" : "NonConsumable"
     },
     {
@@ -23,13 +23,13 @@
       "internalID" : "5E1D0C7C",
       "localizations" : [
         {
-          "description" : "Try every Pro tool free for 7 days. Doesn't renew or charge you.",
-          "displayName" : "7-Day Pro Trial",
+          "description" : "30 days free. Ends by itself, no charge.",
+          "displayName" : "30-Day Free Trial",
           "locale" : "en_US"
         }
       ],
-      "productID" : "com.apexcommerce.shutterlink.pro.trial",
-      "referenceName" : "7-Day Pro Trial",
+      "productID" : "com.apexcommerce.shutterlink.trial30",
+      "referenceName" : "30-Day Free Trial",
       "type" : "NonConsumable"
     }
   ],

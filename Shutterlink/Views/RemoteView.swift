@@ -8,8 +8,8 @@ struct RemoteView: View {
     @State private var showReport = false
     @State private var showAllSettings = false
     @State private var showAstro = false
-    /// The Pro screen, with the locked tool that opened it.
-    @State private var proPrompt: ProPrompt?
+    /// The unlock screen, with the locked tool that opened it.
+    @State private var unlockPrompt: UnlockPrompt?
     /// The tool panel that is open: a sheet on a phone, a panel in the workspace inspector.
     @State private var openPanel: SidePanel?
     @State private var confirmPowerOff = false
@@ -127,7 +127,7 @@ struct RemoteView: View {
         .dScreen(isPresented: $showLog) { LogView() }
         .dScreen(isPresented: $showReport) { ReportProblemView() }
         .dScreen(isPresented: $showAstro) { AstroView() }
-        .dScreen(item: $proPrompt) { ProView(feature: $0.feature) }
+        .dScreen(item: $unlockPrompt) { UnlockView(feature: $0.feature) }
         // A tool's screen is only for the phone layouts; in the workspace the same state opens its panel.
         .dScreen(item: Binding(get: { isWorkspace || openPanel == .motion ? nil : openPanel }, set: { openPanel = $0 })) { panel in
             SidePanelView(panel: panel, openAstro: openAstroFromPresets, openFocusStack: openFocusStackFromPresets)
@@ -601,13 +601,13 @@ struct RemoteView: View {
     /// Recipes and settings run straight away; ND and Motion open their panel, ready to go.
     private func applySuggestion(_ suggestion: SceneSuggestion) {
         // Suggestions that change one setting (exposure, ISO, white balance) are free; the ones that
-        // run a setup or open a Pro tool need Pro.
-        let needsPro: Bool = switch suggestion.action {
+        // run a setup or open a tool need Shutterlink unlocked (the trial ending mid-session).
+        let needsUnlock: Bool = switch suggestion.action {
         case .setting, .showGrid: false
         case .recipe, .freezeMotion, .exposeToTheRight, .openND: true
         }
-        if needsPro, !ShutterlinkPro.shared.isUnlocked {
-            proPrompt = ProPrompt(feature: suggestion.actionTitle)
+        if needsUnlock, !AppUnlock.shared.isUnlocked {
+            unlockPrompt = UnlockPrompt(feature: suggestion.actionTitle)
             return
         }
         Task { await camera.applySceneSuggestion(suggestion) }
@@ -651,7 +651,7 @@ struct RemoteView: View {
     /// The ⋯ menu's rows (221), in the bottom panel.
     private var moreSheet: some View {
         MoreSheet(
-            openPro: { showMore = false; proPrompt = ProPrompt(feature: nil) },
+            openUnlock: { showMore = false; unlockPrompt = UnlockPrompt(feature: nil) },
             openHighRes: { showMore = false; open(.highRes) },
             allSettings: { showMore = false; showAllSettings = true },
             log: { showMore = false; showLog = true },
@@ -666,23 +666,23 @@ struct RemoteView: View {
         next()
     }
 
-    /// Runs a Pro tool's action when Pro is unlocked; otherwise opens the Pro screen for it.
+    /// Runs a tool's action while Shutterlink is unlocked (or in its trial); otherwise opens the unlock screen.
     private func pro(_ feature: String, _ action: @escaping () -> Void) -> () -> Void {
         {
-            if ShutterlinkPro.shared.isUnlocked {
+            if AppUnlock.shared.isUnlocked {
                 action()
             } else {
                 withAnimation(.snappy) { toolsOpen = false }
-                afterSheet { proPrompt = ProPrompt(feature: feature) }
+                afterSheet { unlockPrompt = UnlockPrompt(feature: feature) }
             }
         }
     }
 
-    /// A Pro tool that opens its panel; `running` keeps it lit while it works with the panel closed.
+    /// A tool that opens its panel; `running` keeps it lit while it works with the panel closed.
     private func panelTool(_ panel: SidePanel, id: String, title: String, feature: String,
                            running: Bool = false) -> ToolItem {
         ToolItem(id: id, icon: panel.icon, title: title, on: running || sidePanel == panel, opens: true,
-                 locked: !ShutterlinkPro.shared.isUnlocked, action: pro(feature) {
+                 locked: !AppUnlock.shared.isUnlocked, action: pro(feature) {
             // Bracket opens on Exposure; Focus stack has its own tile.
             if panel == .bracket { UserDefaults.standard.set(false, forKey: "bracket.focus") }
             toolsOpen = false; afterSheet { toggle(panel) }
@@ -695,7 +695,7 @@ struct RemoteView: View {
             // Stays on once applied; tapping it then turns it off and puts the old settings back.
             ToolItem(id: "astro", icon: "moon.stars.fill", title: "Astro", on: camera.isPresetOn(PresetRecipe.astro.id),
                      opens: !camera.isPresetOn(PresetRecipe.astro.id),
-                     locked: !ShutterlinkPro.shared.isUnlocked, action: pro("Astro") {
+                     locked: !AppUnlock.shared.isUnlocked, action: pro("Astro") {
                 toolsOpen = false
                 if camera.isPresetOn(PresetRecipe.astro.id) {
                     Task { await camera.undoPreset() }
@@ -719,7 +719,7 @@ struct RemoteView: View {
             // Its own tile so it's easy to find; the same screen as Bracket, on its Focus tab (305–307).
             ToolItem(id: "focusstack", icon: "square.stack.3d.forward.dottedline", title: "Focus stack",
                      on: camera.bracket.running && camera.bracket.isFocusStack, opens: true,
-                     locked: !ShutterlinkPro.shared.isUnlocked, action: pro("Bracketing and focus stacking") {
+                     locked: !AppUnlock.shared.isUnlocked, action: pro("Bracketing and focus stacking") {
                 UserDefaults.standard.set(true, forKey: "bracket.focus")
                 toolsOpen = false
                 afterSheet { toggle(.bracket) }
@@ -992,7 +992,7 @@ struct ToolItem: Identifiable {
     let on: Bool
     /// Opens its own screen (Astro, Interval…) rather than switching something on and off.
     var opens = false
-    /// A Pro tool while Pro is locked: shows a lock, and tapping it opens the Pro screen.
+    /// A tool once the free trial has ended: shows a lock, and tapping it opens the unlock screen.
     var locked = false
     let action: () -> Void
 }
@@ -1039,7 +1039,7 @@ struct ToolButton: View {
         .feedback(.select, trigger: item.on)
         .accessibilityLabel(item.title)
         .accessibilityValue(item.opens ? "" : (item.on ? "On" : "Off"))
-        .accessibilityHint(item.locked ? "Part of Shutterlink Pro" : (item.opens ? "Opens \(item.title)" : ""))
+        .accessibilityHint(item.locked ? "Needs Shutterlink unlocked" : (item.opens ? "Opens \(item.title)" : ""))
     }
 
     /// The design's drawn line icon for the tool (Assets ▸ Tools), or its SF Symbol where there's none.
@@ -1435,7 +1435,7 @@ private struct VerticalBarEdgeReader<Content: View>: View {
 /// The ⋯ menu as a sheet: the camera's name, then rows.
 private struct MoreSheet: View {
     @Environment(CameraModel.self) private var camera
-    let openPro: () -> Void
+    let openUnlock: () -> Void
     let openHighRes: () -> Void
     let allSettings: () -> Void
     let log: () -> Void
@@ -1476,8 +1476,8 @@ private struct MoreSheet: View {
                 toggle("Quiet on tripod", isOn: $quietOnTripod)
                 note("No vibration or sound from this \(Platform.device) while the shutter is open: Bulb, long exposures and each frame of a series. Sounds follow the Ring/Silent switch.")
                 #if !BETA
-                Button(action: openPro) {
-                    row("Shutterlink Pro", value: ShutterlinkPro.shared.statusText, valueColor: Theme.accent, chevron: true)
+                Button(action: openUnlock) {
+                    row("Shutterlink", value: AppUnlock.shared.statusText, valueColor: Theme.accent, chevron: true)
                 }
                 #endif
                 Spacer().frame(height: 14)

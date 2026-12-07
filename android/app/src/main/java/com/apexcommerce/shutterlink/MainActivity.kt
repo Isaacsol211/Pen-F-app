@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.apexcommerce.shutterlink.billing.AppUnlock
 import com.apexcommerce.shutterlink.camera.CameraBrand
 import com.apexcommerce.shutterlink.camera.CameraModel
 import com.apexcommerce.shutterlink.camera.CameraNetwork
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
         enableEdgeToEdge(SystemBarStyle.dark(0xFF0A0A0A.toInt()), SystemBarStyle.dark(0xFF0A0A0A.toInt()))
         camera = CameraModel.get(this)
+        AppUnlock.get(this).start()
 
         // Live view stops while the app is in the background and resumes when it's back.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -72,6 +74,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleDebugIntent(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
+        // `--es unlock locked|store` tries the unlock screen or the real trial rules; `--es unlock off` clears it.
+        intent.getStringExtra("unlock")?.let { AppUnlock.get(this).debugOverride = it.takeIf { v -> v != "off" } }
         val host = intent.getStringExtra("host") ?: return
         if (!CameraNetwork.isLocalTestHost(host)) return
         camera.forceWifiBinding = intent.getBooleanExtra("bindWifi", false)
@@ -117,6 +121,8 @@ fun App(camera: CameraModel) {
             animationSpec = androidx.compose.animation.core.tween(450), label = "screen") { isConnected ->
             if (isConnected) RemoteScreen(camera) else ConnectScreen(camera)
         }
+        // Connecting needs the free trial or the unlock (CameraModel.mayConnect); More ▸ Shutterlink opens it too.
+        if (camera.showUnlock) com.apexcommerce.shutterlink.ui.UnlockScreen(onDismiss = { camera.showUnlock = false })
         // The launch (101): the mark on black, handing over to the first screen.
         com.apexcommerce.shutterlink.ui.LaunchHandoff()
     }

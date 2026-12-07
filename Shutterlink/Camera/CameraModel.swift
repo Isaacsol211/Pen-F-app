@@ -88,6 +88,9 @@ final class CameraModel {
     var phase: ConnectionPhase = .disconnected
     var status: String?
     var lastError: String?
+    /// Set when connecting was turned away because the free trial hasn't started or has ended: the
+    /// unlock screen opens (RootView).
+    var showUnlock = false
     var cameraName: String?
     var connectMode: String?
     var commands = CommandList()
@@ -389,6 +392,7 @@ final class CameraModel {
     /// after a Shortcut or the Action button opened the app).
     func connect(waitingUntil deadline: Date? = nil) async {
         guard phase == .disconnected else { return }
+        guard await mayConnect() else { return }
         while true {
             await connectOnce()
             guard phase == .disconnected, let deadline, Date() < deadline, !Task.isCancelled else { return }
@@ -404,6 +408,14 @@ final class CameraModel {
                 return
             }
         }
+    }
+
+    /// Connecting to a camera needs the free trial or the unlock; otherwise the unlock screen opens.
+    func mayConnect() async -> Bool {
+        await AppUnlock.shared.ready()
+        if AppUnlock.shared.isUnlocked { return true }
+        showUnlock = true
+        return false
     }
 
     private func connectOnce() async {

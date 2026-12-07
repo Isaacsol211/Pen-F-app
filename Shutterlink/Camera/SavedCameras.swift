@@ -73,6 +73,8 @@ extension CameraModel {
     /// `waitingUntil` gives iOS time to rejoin by itself (the Action button).
     func connect(to saved: SavedCamera, waitingUntil deadline: Date? = nil) async {
         guard phase == .disconnected else { return }
+        // Before joining the camera's Wi-Fi, which would cut the App Store off.
+        guard await mayConnect() else { return }
         brand = saved.brand
         autoDetectBrand = false
         host = saved.host.isEmpty ? saved.brand.defaultHost : saved.host

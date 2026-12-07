@@ -186,7 +186,7 @@ extension View {
     }
 }
 
-/// The blurred live view behind a page when a camera is connected; plain black otherwise (Connect, Pro
+/// The blurred live view behind a page when a camera is connected; plain black otherwise (Connect, unlock
 /// from the connect screen).
 struct AmbientBackground: View {
     @Environment(CameraModel.self) private var camera: CameraModel?
