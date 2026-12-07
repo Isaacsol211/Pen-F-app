@@ -1,9 +1,7 @@
-// Renders the Shutterlink artwork (flat, on black): the app icon (light, dark and tinted variants, 1024×1024), the
-// Watch icon, and the aperture mark the launch screen shows.
+// Renders the flat aperture mark the launch screen shows. (The app icons now come from the liquid-glass
+// artwork in tools/app-icon-1024.png; see tools/fit_icon.swift.)
 // Usage: swift tools/make_icon.swift <repo-root>
-//   writes Shutterlink/Assets.xcassets/AppIcon.appiconset/AppIcon{,-Dark,-Tinted}.png,
-//          ShutterlinkWatch/Assets.xcassets/AppIcon.appiconset/AppIcon.png and
-//          Shutterlink/Assets.xcassets/LaunchMark.imageset/LaunchMark.png
+//   writes Shutterlink/Assets.xcassets/LaunchMark.imageset/LaunchMark.png
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -131,10 +129,5 @@ func write(_ image: CGImage, to path: String) throws {
     print("wrote \(url.path)")
 }
 
-let icons = "Shutterlink/Assets.xcassets/AppIcon.appiconset/"
-try write(render(.light, size: 1024), to: icons + "AppIcon.png")
-try write(render(.dark, size: 1024), to: icons + "AppIcon-Dark.png")
-try write(render(.tinted, size: 1024), to: icons + "AppIcon-Tinted.png")
-try write(render(.light, size: 1024), to: "ShutterlinkWatch/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
 // 180 pt at 3x for the launch screen.
 try write(render(.mark, size: 540), to: "Shutterlink/Assets.xcassets/LaunchMark.imageset/LaunchMark.png")
