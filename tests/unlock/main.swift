@@ -28,4 +28,24 @@ check(UnlockState.evaluate(unlocked: false, trialStart: start, now: at(45)).tria
 check(UnlockState.evaluate(unlocked: false, trialStart: start, now: at(-5)) == .trial(daysLeft: 30, ends: end),
       "clock set back before the start gives no extra days")
 
+// Early users (1.0 had everything free): only an App Store production record counts. TestFlight, App
+// Review and Xcode run in the sandbox, where the original version says nothing, so they never qualify.
+func early(_ production: Bool, _ version: String, mac: Bool = false) -> Bool {
+    UnlockState.isEarlyUser(production: production, originalAppVersion: version, isMac: mac,
+                            lastFreeBuild: 4, firstPaidMacVersion: "1.1")
+}
+check(early(true, "4"), "production install of 1.0 (4) is an early user")
+check(early(true, "1"), "production install of 1.0 (1) is an early user")
+check(!early(true, "5"), "first installed build 5: not an early user")
+check(!early(true, "16"), "first installed 2.0 (16): not an early user")
+check(!early(false, "1"), "sandbox (TestFlight, App Review) never counts, even as build 1")
+check(!early(false, "4"), "sandbox build 4 doesn't count")
+check(!early(true, "garbage"), "an unreadable version doesn't count")
+check(early(true, "1.0", mac: true), "Mac first installed 1.0 is an early user")
+check(!early(true, "1.1", mac: true), "Mac first installed 1.1 is not")
+check(!early(false, "1.0", mac: true), "Mac sandbox never counts")
+
+// After the trial there's no way round the purchase: the only inputs are the store's own records.
+check(!UnlockState.evaluate(unlocked: false, trialStart: at(-31), now: start).isUnlocked, "a tester 31 days in is locked")
+
 if failures == 0 { print("UnlockState: all checks passed") } else { print("UnlockState: \(failures) failed"); exit(1) }

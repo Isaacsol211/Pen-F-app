@@ -21,9 +21,6 @@ android {
         // versionCode only ever goes up: major * 10000 + minor * 100 + build (2.0, first Play build = 20001).
         versionCode = 20004
         versionName = "2.0"
-        // Closed-testing builds (`./gradlew bundleRelease -Pbeta`) have everything unlocked, like the
-        // iOS BETA builds; store builds have the 30-day trial and the unlock (billing/AppUnlock.kt).
-        buildConfigField("boolean", "UNLOCK_ALL", (project.findProperty("beta") != null).toString())
     }
 
     // The Google Play upload key lives outside the repo (PEN-F Remote/android-signing/, backed up by the
@@ -94,6 +91,9 @@ dependencies {
 
     // The 30-day free trial is kept by the app; the lifetime unlock is a Play one-time product.
     implementation("com.android.billingclient:billing:9.1.0")
+    // Keeps the trial's start in Google Play services, so reinstalling or clearing the app's data
+    // doesn't restart the trial (billing/AppUnlock.kt).
+    implementation("com.google.android.gms:play-services-auth-blockstore:16.4.0")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -35,16 +35,40 @@ class UnlockRulesTest {
     }
 
     @Test fun trialStartsAtTheEarliestKnownTime() {
-        assertEquals(start, UnlockRules.trialStart(at(3.0), start, at(10.0)))
-        assertEquals(start, UnlockRules.trialStart(start, at(3.0), at(10.0)))
-        assertEquals(start, UnlockRules.trialStart(null, start, at(10.0)))
-        assertEquals(start, UnlockRules.trialStart(start, 0, at(10.0)))
-        assertEquals(at(10.0), UnlockRules.trialStart(null, null, at(10.0)))
+        assertEquals(start, UnlockRules.trialStart(listOf(at(3.0), start), at(10.0)))
+        assertEquals(start, UnlockRules.trialStart(listOf(start, at(3.0), null), at(10.0)))
+        assertEquals(start, UnlockRules.trialStart(listOf(null, start), at(10.0)))
+        assertEquals(start, UnlockRules.trialStart(listOf(start, 0L, -5L), at(10.0)))
+        assertEquals(at(10.0), UnlockRules.trialStart(listOf(null, null, null), at(10.0)))
     }
 
-    @Test fun reinstallingDoesNotRestartATrialKeptByBackup() {
-        // Reinstalled 40 days in: Play's install time is new, the backed-up first launch isn't.
-        val trialStart = UnlockRules.trialStart(start, at(40.0), at(40.0))
+    // The three records: the app's saved first launch, Play's install time, the Block Store copy.
+
+    @Test fun reinstallWithBackupKeepsTheTrialEnded() {
+        // Reinstalled 40 days in: the install time is new, the backed-up first launch isn't.
+        val trialStart = UnlockRules.trialStart(listOf(start, at(40.0), null), at(40.0))
         assertEquals(UnlockState.TrialEnded, UnlockRules.evaluate(false, trialStart, at(40.0)))
+    }
+
+    @Test fun reinstallWithoutRestoredAppDataIsCaughtByBlockStore() {
+        // App data not restored (Auto Backup hadn't run) and a new install time; Block Store still has the start.
+        val trialStart = UnlockRules.trialStart(listOf(null, at(40.0), start), at(40.0))
+        assertEquals(UnlockState.TrialEnded, UnlockRules.evaluate(false, trialStart, at(40.0)))
+    }
+
+    @Test fun clearDataIsCaughtByTheInstallTime() {
+        // Clear data wipes the saved first launch; Play's install time stays.
+        val trialStart = UnlockRules.trialStart(listOf(null, start, null), at(40.0))
+        assertEquals(UnlockState.TrialEnded, UnlockRules.evaluate(false, trialStart, at(40.0)))
+    }
+
+    @Test fun clockSetBackDoesNotDiscardTheRecords() {
+        // With the clock 60 days behind, the real start looks like the future but is still the start.
+        assertEquals(start, UnlockRules.trialStart(listOf(start, null, start), at(-60.0)))
+    }
+
+    @Test fun testersGetNoFreePass() {
+        // There is no beta or tester switch any more: day 31 of anyone's trial is locked.
+        assertFalse(UnlockRules.evaluate(false, start, at(31.0)).isUnlocked)
     }
 }

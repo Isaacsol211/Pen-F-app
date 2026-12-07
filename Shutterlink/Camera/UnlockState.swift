@@ -30,6 +30,17 @@ enum UnlockState: Equatable {
         return .trial(daysLeft: max(1, Int((remaining / 86_400).rounded(.up))), ends: ends)
     }
 
+    /// Whether the App Store's record of the original install makes this an early user, who installed
+    /// 1.0 when everything was free. Production only: in the sandbox (TestFlight, App Review, Xcode) the
+    /// original version is always "1.0" or the current build, which says nothing about when someone
+    /// first installed. iOS reports the original build number, the Mac the original version.
+    static func isEarlyUser(production: Bool, originalAppVersion: String, isMac: Bool,
+                            lastFreeBuild: Int, firstPaidMacVersion: String) -> Bool {
+        guard production else { return false }
+        if isMac { return originalAppVersion.compare(firstPaidMacVersion, options: .numeric) == .orderedAscending }
+        return (Int(originalAppVersion) ?? .max) <= lastFreeBuild
+    }
+
     var isUnlocked: Bool {
         switch self {
         case .unlocked, .trial: true

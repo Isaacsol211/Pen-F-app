@@ -22,12 +22,14 @@ object UnlockRules {
     fun trialEnd(start: Long): Long = start + TRIAL_DAYS * DAY_MS
 
     /**
-     * When the trial began: the earliest of the first launch the app saved (kept by Android backup
-     * across reinstalls) and Play's install time for this copy, ignoring unknown (null or ≤ 0) ones;
-     * `now` when neither is known.
+     * When the trial began: the earliest start the app knows of, ignoring unknown (null or ≤ 0) ones;
+     * `now` when none is known. Starts that look like the future are kept, so setting the clock back
+     * can't throw them away and restart the trial. The candidates are the first
+     * launch saved in the app's data (kept by Android backup), Play's install time for this copy, and
+     * the start kept in Google Play services' Block Store (kept across reinstalls and Clear data).
      */
-    fun trialStart(savedFirstLaunch: Long?, installTime: Long?, now: Long): Long =
-        listOfNotNull(savedFirstLaunch, installTime).filter { it > 0 }.minOrNull() ?: now
+    fun trialStart(candidates: List<Long?>, now: Long): Long =
+        candidates.filterNotNull().filter { it > 0 }.minOrNull() ?: now
 
     fun evaluate(unlocked: Boolean, trialStart: Long, now: Long): UnlockState {
         if (unlocked) return UnlockState.Unlocked

@@ -9,11 +9,13 @@ import StoreKit
 /// - the lifetime unlock (non-consumable, shared across iPhone, iPad and Mac by universal purchase);
 /// - the 30-day trial: a free non-consumable, the App Review guideline 3.1.1 way to try an app sold by
 ///   a one-time purchase. It runs from its purchase date and ends by itself, without a charge;
-/// - being an early user: anyone who first installed version 1.0 (builds 1–4), which had everything
-///   free, keeps Shutterlink unlocked;
-/// - testing in TestFlight while the App Store has no unlock product yet (before the in-app purchases
-///   are set up in App Store Connect). Once the products exist, testers go through the real trial and
-///   purchase in the sandbox.
+/// - being an early user: anyone whose App Store-signed record says they first installed version 1.0
+///   (builds 1–4), which had everything free, keeps Shutterlink unlocked. Production installs only.
+///
+/// Nothing else unlocks a Release build: TestFlight, public beta (BETA) and App Review copies all run
+/// in the App Store sandbox and go through the same trial and purchase, so the reviewer sees and can
+/// complete both, and testers hit the same block after 30 days. Nothing saved on the device (defaults,
+/// launch arguments) is read in a Release build; only DEBUG has an override.
 @MainActor
 @Observable
 final class AppUnlock {
@@ -31,12 +33,8 @@ final class AppUnlock {
     private(set) var trialStarted: Date?
     private(set) var earlyUser = false
     private(set) var products: [String: Product] = [:]
-    /// The App Store answered the products request (with or without products).
-    private(set) var productsLoaded = false
     /// The purchases on this device have been read at least once since launch.
     private(set) var refreshed = false
-    /// Where this copy came from: production, sandbox (TestFlight) or Xcode.
-    private(set) var environment: AppStore.Environment?
     private(set) var busy = false
     var message: String?
 
@@ -55,23 +53,7 @@ final class AppUnlock {
     var inTrial: Bool { if case .trial = state { true } else { false } }
     var trialUsed: Bool { trialStarted != nil }
 
-    /// TestFlight before the unlock product exists in App Store Connect. Where the app came from and what
-    /// the App Store last said are remembered, because the App Store can't be reached while the phone
-    /// is on a camera's Wi-Fi; until it has said there is an unlock product, testers are unlocked.
-    var testerUnlock: Bool {
-        let source = environment ?? UserDefaults.standard.string(forKey: Self.environmentKey).map { AppStore.Environment(rawValue: $0) }
-        guard source == .sandbox else { return false }
-        if productsLoaded { return products[Self.unlockID] == nil }
-        return UserDefaults.standard.object(forKey: Self.testerKey) as? Bool ?? true
-    }
-    private static let testerKey = "unlock.testerUnlock"
-    private static let environmentKey = "unlock.environment"
-
     var isUnlocked: Bool {
-        #if BETA
-        // Public beta builds (archived with BETA, see the TestFlight upload script): everything is free.
-        return true
-        #endif
         #if DEBUG
         switch override {
         case "locked": return false
@@ -79,14 +61,11 @@ final class AppUnlock {
         default: return true
         }
         #endif
-        return state.isUnlocked || testerUnlock
+        return state.isUnlocked
     }
 
     /// For the ⋯ menu and the unlock screen.
     var statusText: String {
-        #if BETA
-        return "Everything unlocked for beta testers"
-        #endif
         #if DEBUG
         switch override {
         case "locked", "store", "trial": break
@@ -99,7 +78,6 @@ final class AppUnlock {
         case .trial(let days, _):
             return days == 1 ? "Free trial: last day" : "Free trial: \(days) days left"
         case .trialEnded, .notStarted:
-            if testerUnlock { return "Unlocked for TestFlight testing" }
             return trialUsed ? "Free trial ended" : "Free for \(Self.trialDays) days"
         }
     }
@@ -133,8 +111,6 @@ final class AppUnlock {
         do {
             let list = try await Product.products(for: [Self.unlockID, Self.trialID])
             products = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
-            productsLoaded = true
-            if environment == .sandbox { UserDefaults.standard.set(products[Self.unlockID] == nil, forKey: Self.testerKey) }
             if list.isEmpty { debugLog("unlock: the App Store returned no products") }
         } catch {
             debugLog("unlock: products: \(error.localizedDescription)")
@@ -158,24 +134,14 @@ final class AppUnlock {
         #if DEBUG
         if override == "trial" { trialStarted = Date().addingTimeInterval(-6 * 86_400) }
         #endif
-        if let result = try? await AppTransaction.shared {
-            // An unverified one still says where the app came from; early-user status needs a verified one.
-            environment = result.unsafePayloadValue.environment
-            UserDefaults.standard.set(environment?.rawValue, forKey: Self.environmentKey)
-            if case .verified(let app) = result, !bought { earlyUser = Self.isEarlyUser(app) }
-        }
+        // Early-user status needs an App Store-signed (verified) record.
+        if !bought, case .verified(let app)? = try? await AppTransaction.shared { earlyUser = Self.isEarlyUser(app) }
         refreshed = true
     }
 
-    /// Production installs only: in TestFlight and Xcode the original version is always "1.0" or the
-    /// current build, which says nothing about when someone first installed the app.
     static func isEarlyUser(_ app: AppTransaction) -> Bool {
-        guard app.environment == .production else { return false }
-        #if targetEnvironment(macCatalyst)
-        return app.originalAppVersion.compare(firstPaidVersion, options: .numeric) == .orderedAscending
-        #else
-        return (Int(app.originalAppVersion) ?? .max) <= lastFreeBuild
-        #endif
+        UnlockState.isEarlyUser(production: app.environment == .production, originalAppVersion: app.originalAppVersion,
+                                isMac: Platform.isMac, lastFreeBuild: lastFreeBuild, firstPaidMacVersion: firstPaidVersion)
     }
 
     func buy() async { await purchase(Self.unlockID) }
