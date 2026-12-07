@@ -20,7 +20,7 @@ When something goes wrong with a camera, these help us most:
 
 1. Turn on the camera's Wi-Fi for smartphone connection (for example Connection to Smartphone on an Olympus PEN-F).
 2. On your iPhone or iPad, open Settings ▸ Wi-Fi and join the camera's network. iOS may say the network has no internet; stay on it anyway.
-3. Check that Local Network is on for Shutterlink in Settings ▸ Privacy & Security ▸ Local Network.
+3. Check that Local Network is on for Shutterlink in Settings ▸ Privacy & Security ▸ Local Network. If it's on and the app still says iOS is blocking Local Network access, delete any other copy of Shutterlink on the iPhone or iPad (an older test build), restart it, and try again.
 4. Open Shutterlink and tap Connect. Leave the brand on Automatic, or pick your camera's brand if Automatic doesn't find it.
 
 Keep Shutterlink open on your iPhone while you shoot, including when you use the Apple Watch.

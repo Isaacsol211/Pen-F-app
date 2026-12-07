@@ -25,6 +25,21 @@ enum NetworkInfo {
         return !name.isEmpty && !name.contains(".") && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
     }
 
+    /// Whether `error` is iOS refusing the connection because this app has no Local Network access.
+    /// URLSession reports it only inside the error's network-path details ("Local network prohibited").
+    static func isLocalNetworkDenied(_ error: Error) -> Bool {
+        let details = "\(error) \((error as NSError).userInfo)"
+        return details.localizedCaseInsensitiveContains("local network prohibited")
+    }
+
+    /// What to tell someone whose connection iOS refused for lack of Local Network access. The toggle
+    /// can show on while iOS still refuses: Local Network privacy also keys on the app's main executable
+    /// UUID, so another install of this app built from the same target (the old
+    /// dev.shutterlink.remote4821 test build, say) can lend its state to this one.
+    static var localNetworkDeniedMessage: String {
+        "\(Platform.os) is blocking Local Network access for Shutterlink. Check it's on in \(Platform.settings) ▸ Privacy & Security ▸ Local Network. If it already is, delete any other copy of Shutterlink on this \(Platform.device) (an older test build), restart the \(Platform.device), then \(Platform.tap) Connect again."
+    }
+
     /// The camera's subnet ("192.168.54") when the Wi-Fi address `wifi` can't be on the network of the
     /// camera at `host` (camera access points use /24 networks); nil when it may be. Names, loopback and
     /// IPv6 hosts aren't judged.

@@ -29,7 +29,12 @@ enum BrandDetector {
         return await detectOnce(host: host)
     }
 
+    /// Whether iOS refused any probe of the last detection round for lack of Local Network access.
+    static var lastProbeWasDenied: Bool { denial.isSet }
+    private static let denial = ProbeFlag()
+
     private static func detectOnce(host: String) async -> Found? {
+        denial.reset()
         let trimmed = host.trimmingCharacters(in: .whitespaces)
         let wifi = NetworkInfo.wifiAddress()
         let targets: [Found] = trimmed.isEmpty
@@ -114,6 +119,7 @@ enum BrandDetector {
             (data, response) = try await session.data(for: request, delegate: NoRedirects.shared)
         } catch {
             debugLog("probe \(address): \(error)")   // why the camera didn't answer (Local Network blocked, no route, timeout…)
+            if NetworkInfo.isLocalNetworkDenied(error) { denial.set() }
             return nil
         }
         guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 500 else { return nil }
@@ -127,7 +133,14 @@ enum BrandDetector {
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        guard let (data, _) = try? await session.data(for: request, delegate: NoRedirects.shared) else { return nil }
+        let data: Data
+        do {
+            (data, _) = try await session.data(for: request, delegate: NoRedirects.shared)
+        } catch {
+            debugLog("probe \(address): \(error)")
+            if NetworkInfo.isLocalNetworkDenied(error) { denial.set() }
+            return nil
+        }
         return String(decoding: data.prefix(4000), as: UTF8.self)
     }
 
@@ -145,7 +158,15 @@ enum BrandDetector {
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready: finish(true)
-                case .failed, .cancelled, .waiting: finish(false)
+                case .waiting:
+                    // A refused Local Network permission shows up as a waiting connection whose path
+                    // says why (TN3179).
+                    if connection.currentPath?.unsatisfiedReason == .localNetworkDenied {
+                        debugLog("probe \(host):\(port): local network denied")
+                        denial.set()
+                    }
+                    finish(false)
+                case .failed, .cancelled: finish(false)
                 default: break
                 }
             }
@@ -153,6 +174,16 @@ enum BrandDetector {
             DispatchQueue.global().asyncAfter(deadline: .now() + 3) { finish(false) }
         }
     }
+}
+
+/// A thread-safe yes/no that any number of concurrent probes can set.
+final class ProbeFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
+    func reset() { lock.withLock { value = false } }
 }
 
 /// Lets exactly one caller through (for continuations that several callbacks race to resume).

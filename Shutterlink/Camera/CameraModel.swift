@@ -432,7 +432,10 @@ final class CameraModel {
             if autoDetectBrand {
                 status = "Finding out which camera this is…"
                 guard let found = await BrandDetector.detect(host: host) else {
-                    throw CameraError(BrandDetector.notFoundMessage(wifi: NetworkInfo.wifiAddress()))
+                    // Say so when iOS refused the probes, rather than "no camera answered".
+                    throw CameraError(BrandDetector.lastProbeWasDenied
+                        ? NetworkInfo.localNetworkDeniedMessage
+                        : BrandDetector.notFoundMessage(wifi: NetworkInfo.wifiAddress()))
                 }
                 debugLog("auto-detect: \(found.brand.rawValue) at \(found.host)")
                 target = found
@@ -1034,9 +1037,8 @@ final class CameraModel {
         guard let urlError = error as? URLError else { return error.localizedDescription }
 
         // iOS reports a denied Local Network permission inside the error's network-path details.
-        let details = "\(urlError) \((urlError as NSError).userInfo)"
-        if details.localizedCaseInsensitiveContains("local network prohibited") {
-            return "\(Platform.os) is blocking Local Network access for Shutterlink. Turn it on in \(Platform.settings) ▸ Privacy & Security ▸ Local Network, then \(Platform.tap) Connect again."
+        if NetworkInfo.isLocalNetworkDenied(urlError) {
+            return NetworkInfo.localNetworkDeniedMessage
         }
 
         let reason: String
