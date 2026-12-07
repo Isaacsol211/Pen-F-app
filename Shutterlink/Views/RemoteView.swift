@@ -1484,11 +1484,9 @@ private struct MoreSheet: View {
                 toggle("Sounds", isOn: $sounds)
                 toggle("Quiet on tripod", isOn: $quietOnTripod)
                 note("No vibration or sound from this \(Platform.device) while the shutter is open: Bulb, long exposures and each frame of a series. Sounds follow the Ring/Silent switch.")
-                #if !BETA
                 Button(action: openUnlock) {
                     row("Shutterlink", value: AppUnlock.shared.statusText, valueColor: Theme.accent, chevron: true)
                 }
-                #endif
                 Spacer().frame(height: 14)
                 if camera.capabilities.highResShot {
                     Button(action: openHighRes) { row("High Res Shot helper", chevron: true) }

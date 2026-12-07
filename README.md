@@ -297,17 +297,23 @@ trial or the unlock (`CameraModel.mayConnect`); the Apple Watch remote follows t
 - **Unlock:** `com.apexcommerce.shutterlink.unlock`, a non-consumable, universal purchase.
 - **Early users** whose original install was 1.0 (iOS builds 1–4; Mac: before 1.1) stay unlocked
   (production installs only).
-- **TestFlight:** unlocked until the unlock product exists in App Store Connect; BETA builds always.
+- **Testers and App Review get no free pass:** TestFlight, BETA and App Review builds run in the
+  sandbox and go through the same trial and purchase. Release builds read nothing saved on the device
+  to decide; only Debug has an override. (A TestFlight tester's sandbox purchase is free: that's Apple's
+  rule and only covers TestFlight builds.)
 - **Testing:** Edit Scheme ▸ Run ▸ Options ▸ StoreKit Configuration ▸ `Shutterlink.storekit`, and
   launch with `-unlock store`. Debug builds are unlocked; `-unlock locked|trial` pins a state.
   `scripts/test-unlock.sh` runs the rule tests.
 
 **Android** (`billing/AppUnlock.kt`, rules in `billing/UnlockRules.kt`): Play one-time products have
-no free trial, so the trial is kept by the app: 30 days from the earlier of the first launch (saved,
-and kept by Android backup) and the Play install time. The unlock is the one-time product
-`shutterlink_unlock` through Play Billing; purchases are acknowledged, pending ones wait, and
-Restore asks Play again. `-Pbeta` builds (closed testing) are unlocked. Rule tests:
-`./gradlew :app:testDebugUnitTest`.
+no free trial, so the trial is kept by the app: 30 days from the earliest of the first launch (saved,
+and kept by Android backup), the Play install time (survives Clear data) and a copy in Google Play
+services' Block Store (survives reinstall and Clear data when Backup is on). Without a server it can
+still restart after a factory reset or on a new phone with backup off, on a rooted phone, or while
+the clock is set back. The unlock is the one-time product `shutterlink_unlock` through Play Billing;
+purchases are acknowledged, pending ones wait, and Restore asks Play again. Every Gradle build,
+closed and open testing included, has the trial and purchase; only debug builds are unlocked.
+Rule tests: `./gradlew :app:testDebugUnitTest`.
 
 ### Friends: try this first
 
