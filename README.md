@@ -218,6 +218,16 @@ on the left. Live view keeps running through a fold. Checked in the Simulator on
 the old PEN-F Remote from the iPhone, and on the Watch install Shutterlink from the Watch app ▸ Available Apps.
 Settings (brand, address, stars) start fresh, and iOS asks for Local Network, Photos and Location again.
 
+**"Local network prohibited" with the Local Network toggle on.** Delete every other build of the Shutterlink
+target from the iPhone (the old `dev.shutterlink.remote4821` test build in particular, even if it has expired),
+restart the iPhone, then run again. iOS's Local Network privacy also identifies an app by its main executable's
+build UUID ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy),
+[TN3178](https://developer.apple.com/documentation/technotes/tn3178-checking-for-and-resolving-build-uuid-problems)).
+Xcode's Debug builds used to replace that executable with a generic stub (`ENABLE_DEBUG_DYLIB`), so every Debug
+install of a target named Shutterlink had the same UUID whatever its bundle ID, and iOS could apply one copy's
+Local Network state to the other. Debug builds now link a real executable (`ENABLE_DEBUG_DYLIB = NO`); check
+with `dwarfdump --uuid Shutterlink.app/Shutterlink` that two installs differ.
+
 ## Run it on a Mac
 
 The Mac app is the same target built with Mac Catalyst (same bundle ID, so one purchase covers iPhone, iPad and
