@@ -51,7 +51,7 @@ enum CameraWiFi {
         configuration.joinOnce = false
         do {
             try await NEHotspotConfigurationManager.shared.apply(configuration)
-            try await waitUntilOn(ssid)
+            try await waitUntilOn(ssid, withPassword: !network.password.isEmpty)
         } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain {
             switch NEHotspotConfigurationError(rawValue: error.code) {
             case .alreadyAssociated:
@@ -66,7 +66,8 @@ enum CameraWiFi {
                 throw CameraError("Shutterlink can only join the camera's Wi-Fi while it's on screen.")
             default:
                 let reason = error.localizedDescription.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-                throw CameraError("iOS couldn't join \(ssid) (\(reason)). Join it in Settings ▸ Wi-Fi instead.")
+                let check = network.password.isEmpty ? "" : " Check the password matches the one the camera shows."
+                throw CameraError("iOS couldn't join \(ssid) (\(reason)).\(check) Or join it in Settings ▸ Wi-Fi instead.")
             }
         }
         #endif
@@ -76,7 +77,9 @@ enum CameraWiFi {
     /// `apply` can report success while iOS stays on the network it was on (seen with a PEN-F, home
     /// Wi-Fi on the same 192.168.0.x range). Waits until iOS says it's on the camera's network and has
     /// an address there, so the first request doesn't go to the home network.
-    private static func waitUntilOn(_ ssid: String) async throws {
+    /// iOS doesn't report a wrong password to the app: the join just never happens. With a password
+    /// given, that's the likeliest cause, so the message leads with it.
+    private static func waitUntilOn(_ ssid: String, withPassword: Bool) async throws {
         let deadline = Date().addingTimeInterval(20)
         var lastSeen: String?
         var everAnswered = false
@@ -93,10 +96,15 @@ enum CameraWiFi {
         }
         debugLog("wifi: still not on \(ssid) after 20 s (current: \(lastSeen ?? "unknown"))")
         guard everAnswered else { return }   // iOS wouldn't say which network it's on: try anyway.
-        if let lastSeen {
-            throw CameraError("iOS stayed on \(lastSeen) instead of joining \(ssid). Check the camera's Wi-Fi is still on, then try again, or join it in Settings ▸ Wi-Fi.")
+        if withPassword {
+            throw CameraError("iOS couldn't join \(ssid). The password may be wrong: check it against the one the camera shows (it can change after a firmware update or a Wi-Fi reset on the camera) and that the camera's Wi-Fi is still on, then try again.")
         }
-        throw CameraError("iOS didn't join \(ssid). Check the camera's Wi-Fi is still on, then try again, or join it in Settings ▸ Wi-Fi.")
+        // Newer LUMIX firmware (S9 1.3+, GH5 II 1.4+) always sets a password, so an empty one can't join.
+        let typePassword = " If the camera shows a password, type it in too."
+        if let lastSeen {
+            throw CameraError("iOS stayed on \(lastSeen) instead of joining \(ssid). Check the camera's Wi-Fi is still on, then try again, or join it in Settings ▸ Wi-Fi.\(typePassword)")
+        }
+        throw CameraError("iOS didn't join \(ssid). Check the camera's Wi-Fi is still on, then try again, or join it in Settings ▸ Wi-Fi.\(typePassword)")
     }
     #endif
 }

@@ -31,6 +31,11 @@ data class ModelProfile(
     val support: SupportLevel = SupportLevel.RESEARCHED,
     /** Shown once after connecting. */
     val notes: List<String> = emptyList(),
+    /**
+     * Oldest camera firmware that allows remote shooting (e.g. "1.1" for the S9). Connection failures on
+     * such a body say so, since an older firmware has no remote to talk to.
+     */
+    val minFirmware: String? = null,
     /** Remote shooting isn't possible; the reason, shown instead of connecting. */
     val unsupportedReason: String? = null,
     /**
@@ -48,7 +53,29 @@ data class ModelProfile(
     val noISO: Boolean = false,
     val noVideo: Boolean = false,
 ) {
+    /** What to tell someone whose connection failed on a body with a minimum firmware. */
+    val firmwareHint: String?
+        get() = minFirmware?.let {
+            "Remote shooting on the $name needs camera firmware $it or later. Check it in the camera's Setup menu ▸ Firmware Ver., update the camera if it's older, then connect again."
+        }
+
     companion object {
+        /**
+         * Compares firmware versions such as "1.1", "Ver.1.10" or "2.0.1" numerically: <0, 0 or >0.
+         * Null when either side has no number in it.
+         */
+        fun compareFirmware(a: String, b: String): Int? {
+            fun numbers(text: String) = Regex("""\d+(\.\d+)*""").find(text)?.value?.split(".")?.mapNotNull { it.toIntOrNull() }
+            val x = numbers(a) ?: return null
+            val y = numbers(b) ?: return null
+            for (i in 0 until maxOf(x.size, y.size)) {
+                val l = x.getOrElse(i) { 0 }
+                val r = y.getOrElse(i) { 0 }
+                if (l != r) return if (l < r) -1 else 1
+            }
+            return 0
+        }
+
         /** "E-M10 Mark III", "E-M10MarkIII", "DC-GX80", "DMC-GX80 (mock)" → comparable keys. */
         fun key(text: String): String {
             var s = text.uppercase()
@@ -80,8 +107,9 @@ object ModelProfiles {
 
     private fun p(name: String, aliases: List<String>, year: Int, notes: List<String> = emptyList(),
                   pairing: LumixPairing = LumixPairing.STANDARD, fixed: Boolean = false, noEv: Boolean = false,
-                  noIso: Boolean = false, noVideo: Boolean = false, support: SupportLevel = SupportLevel.RESEARCHED) =
-        ModelProfile(CameraBrand.PANASONIC, name, aliases, year, support = support, notes = notes, pairing = pairing,
+                  noIso: Boolean = false, noVideo: Boolean = false, support: SupportLevel = SupportLevel.RESEARCHED,
+                  minFirmware: String? = null) =
+        ModelProfile(CameraBrand.PANASONIC, name, aliases, year, support = support, notes = notes, minFirmware = minFirmware, pairing = pairing,
             fixedExposure = fixed, noExposureComp = noEv, noISO = noIso, noVideo = noVideo)
 
     val olympus: List<ModelProfile> = listOf(
@@ -189,7 +217,12 @@ object ModelProfiles {
         p("LUMIX TZ99 / ZS99", listOf("TZ99", "ZS99"), 2023),
         p("LUMIX G97", listOf("G97"), 2024),
         p("LUMIX GH7", listOf("GH7"), 2024, notes = listOf(NEWER_PAIRING)),
-        p("LUMIX S9", listOf("S9"), 2024, notes = listOf("Remote shooting needs S9 firmware 1.1 or later.", NEWER_PAIRING)),
+        // Firmware 1.1 (Oct 2024) added remote shooting; 1.3 (Mar 2025) made the Wi-Fi password mandatory.
+        // Same generation as the S5IIX / G9II, so the newer pairing is tried first (the usual one is still
+        // tried if the camera answers err_param).
+        p("LUMIX S9", listOf("S9"), 2024,
+            notes = listOf("Remote shooting needs S9 firmware 1.1 or later. Since firmware 1.3 the camera's Wi-Fi always has a password, shown on the camera.", NEWER_PAIRING),
+            pairing = LumixPairing.NEWER, minFirmware = "1.1"),
         p("LUMIX G100D", listOf("G100D"), 2024),
         p("LUMIX S1 II / S1R II / L10", listOf("S1M2", "S1RM2", "S1II", "S1RII", "L10"), 2025,
             notes = listOf("These bodies pair with LUMIX Lab and LUMIX Flow; Panasonic's older Wi-Fi remote protocol may not be there at all.")),

@@ -35,6 +35,9 @@ struct ModelProfile {
     var support: SupportLevel = .researched
     /// Shown once after connecting, and in the request log.
     var notes: [String] = []
+    /// Oldest camera firmware that allows remote shooting (e.g. "1.1" for the S9). Connection
+    /// failures on such a body say so, since an older firmware has no remote to talk to.
+    var minFirmware: String?
     /// Remote shooting isn't possible; the reason, shown instead of connecting.
     var unsupportedReason: String?
     /// Download speed measured on this body's Wi-Fi (bytes per second): where save estimates start
@@ -51,6 +54,27 @@ struct ModelProfile {
     var noExposureComp = false
     var noISO = false
     var noVideo = false
+
+    /// What to tell someone whose connection failed on a body with a minimum firmware.
+    var firmwareHint: String? {
+        guard let minFirmware else { return nil }
+        return "Remote shooting on the \(name) needs camera firmware \(minFirmware) or later. Check it in the camera's Setup menu ▸ Firmware Ver., update the camera if it's older, then connect again."
+    }
+
+    /// Compares firmware versions such as "1.1", "Ver.1.10" or "2.0.1" numerically: <0, 0 or >0.
+    /// Nil when either side has no number in it.
+    static func compareFirmware(_ a: String, _ b: String) -> Int? {
+        func numbers(_ text: String) -> [Int]? {
+            guard let range = text.range(of: #"\d+(\.\d+)*"#, options: .regularExpression) else { return nil }
+            return text[range].split(separator: ".").compactMap { Int($0) }
+        }
+        guard let x = numbers(a), let y = numbers(b) else { return nil }
+        for i in 0..<max(x.count, y.count) {
+            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
+            if l != r { return l < r ? -1 : 1 }
+        }
+        return 0
+    }
 
     /// "E-M10 Mark III", "E-M10MarkIII", "DC-GX80", "DMC-GX80 (mock)" → comparable keys.
     static func key(_ text: String) -> String {
@@ -188,8 +212,12 @@ enum ModelProfiles {
         ModelProfile(brand: .panasonic, name: "LUMIX TZ99 / ZS99", aliases: ["TZ99", "ZS99"], year: 2023),
         ModelProfile(brand: .panasonic, name: "LUMIX G97", aliases: ["G97"], year: 2024),
         ModelProfile(brand: .panasonic, name: "LUMIX GH7", aliases: ["GH7"], year: 2024, notes: [newerPairing]),
+        // Firmware 1.1 (Oct 2024) added remote shooting; 1.3 (Mar 2025) made the Wi-Fi password
+        // mandatory. Same generation as the S5IIX / G9II, so the newer pairing is tried first (the
+        // usual one is still tried if the camera answers err_param).
         ModelProfile(brand: .panasonic, name: "LUMIX S9", aliases: ["S9"], year: 2024,
-                     notes: ["Remote shooting needs S9 firmware 1.1 or later.", newerPairing]),
+                     notes: ["Remote shooting needs S9 firmware 1.1 or later. Since firmware 1.3 the camera's Wi-Fi always has a password, shown on the camera.", newerPairing],
+                     minFirmware: "1.1", pairing: .newer),
         ModelProfile(brand: .panasonic, name: "LUMIX G100D", aliases: ["G100D"], year: 2024),
         ModelProfile(brand: .panasonic, name: "LUMIX S1 II / S1R II / L10", aliases: ["S1M2", "S1RM2", "S1II", "S1RII", "L10"], year: 2025,
                      notes: ["These bodies pair with LUMIX Lab and LUMIX Flow; Panasonic's older Wi-Fi remote protocol may not be there at all."]),
