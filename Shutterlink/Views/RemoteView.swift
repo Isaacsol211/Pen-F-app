@@ -293,7 +293,7 @@ struct RemoteView: View {
             ZStack {
                 // In an overlay so the filled picture can't make the screen's layout bigger.
                 Color.clear
-                    .overlay { liveView(cornerRadius: 0, hudTopInset: 50).aspectRatio(4.0 / 3.0, contentMode: .fill) }
+                    .overlay { liveView(cornerRadius: 0, hudTopInset: 50, suggestionOverImage: false).aspectRatio(4.0 / 3.0, contentMode: .fill) }
                     .clipped()
                     .ignoresSafeArea()
                 if !showLoupe {
@@ -313,6 +313,8 @@ struct RemoteView: View {
                     }
                     ErrorBanner()
                     Spacer(minLength: 0)
+                    // Above the values, so it never covers them.
+                    suggestionPill.frame(maxWidth: 560)
                     if !showLoupe { landscapeControls(overImage: true) }
                 }
                 .padding(.horizontal, 16)
@@ -574,19 +576,26 @@ struct RemoteView: View {
 
     /// `histogramOverImage` is off in the workspace layouts, which always show a big histogram in
     /// the inspector instead.
+    /// `suggestionOverImage` is off in landscape, where the values sit over the picture's bottom edge
+    /// and the layout puts the scene suggestion above them instead.
     private func liveView(cornerRadius: CGFloat, hudTopInset: CGFloat = 0, histogramOverImage: Bool = true,
-                          loupeControlsBelow: Bool = false) -> some View {
+                          loupeControlsBelow: Bool = false, suggestionOverImage: Bool = true) -> some View {
         LiveViewPane(showGrid: showGrid, showHistogram: showHistogram && histogramOverImage, showLoupe: $showLoupe,
                      hudTopInset: hudTopInset, loupeControlsBelow: loupeControlsBelow)
             .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
             .overlay(alignment: .bottom) {
-                if let suggestion = camera.sceneSuggestion, !showLoupe, !Self.evHasNoEffect(suggestion, camera) {
-                    SceneSuggestionPill(suggestion: suggestion) { applySuggestion(suggestion) }
-                        .padding(10)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+                if suggestionOverImage { suggestionPill.padding(10) }
             }
-            .animation(.snappy, value: camera.sceneSuggestion?.id)
+    }
+
+    @ViewBuilder private var suggestionPill: some View {
+        Group {
+            if let suggestion = camera.sceneSuggestion, !showLoupe, !Self.evHasNoEffect(suggestion, camera) {
+                SceneSuggestionPill(suggestion: suggestion) { applySuggestion(suggestion) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: camera.sceneSuggestion?.id)
     }
 
     /// An EV suggestion in M with a fixed ISO: the camera takes the value but the picture doesn't change
