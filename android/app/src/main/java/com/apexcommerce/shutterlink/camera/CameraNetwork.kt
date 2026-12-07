@@ -194,7 +194,13 @@ object CameraNetwork {
         }
         if (result == null) {
             leaveJoined()
-            return "Couldn't join $ssid. Check the network name and password the camera shows, and that its Wi-Fi is on."
+            // Android doesn't tell the app why a join failed; with a password given, a wrong one is the likeliest
+            // cause. Newer LUMIX firmware (S9 1.3+, GH5 II 1.4+) always sets one, so an empty one can't join.
+            return if (passphrase.isNullOrEmpty()) {
+                "Couldn't join $ssid. Check the camera's Wi-Fi is on. If the camera shows a password, type it in too."
+            } else {
+                "Couldn't join $ssid. The password may be wrong: check it against the one the camera shows (it can change after a firmware update or a Wi-Fi reset on the camera) and that the camera's Wi-Fi is on, then try again."
+            }
         }
         joinedSsid = ssid
         joinedNetwork = result

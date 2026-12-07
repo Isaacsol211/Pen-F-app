@@ -211,48 +211,56 @@ final class PanasonicDriver: CameraDriver {
         let description = await readDeviceDescription()
         camera.profile = ModelProfiles.find(.panasonic, reported: description.model)
         if let reason = camera.profile?.unsupportedReason { throw CameraError(reason) }
-        var pairingKind: LumixPairing = description.encrypted ? .newer : (camera.profile?.pairing ?? .standard)
-        debugLog("LUMIX model \(description.model ?? "?") → \(camera.profile?.name ?? "not in the model table"), pairing \(pairingKind)")
-        if pairingKind == .newer {
-            // The newer pairing needs the UDN from the UPnP description; without it, try the usual one.
-            if let udn = description.udn {
-                do {
-                    try await encryptedPairing(udn: udn)
-                } catch let error as PanasonicError where ["err_param", "err_non_support"].contains(error.code) {
-                    // e.g. the original S5 answers req_acc_g with err_param: it wants the usual pairing.
-                    debugLog("LUMIX: newer pairing refused (\(error.code)); trying the usual one")
+        // Errors while pairing on a body with a minimum firmware (S9: 1.1) say which firmware it needs.
+        do {
+            var pairingKind: LumixPairing = description.encrypted ? .newer : (camera.profile?.pairing ?? .standard)
+            debugLog("LUMIX model \(description.model ?? "?") → \(camera.profile?.name ?? "not in the model table"), pairing \(pairingKind)")
+            if pairingKind == .newer {
+                // The newer pairing needs the UDN from the UPnP description; without it, try the usual one.
+                if let udn = description.udn {
+                    do {
+                        try await encryptedPairing(udn: udn)
+                    } catch let error as PanasonicError where ["err_param", "err_non_support"].contains(error.code) {
+                        // e.g. the original S5 answers req_acc_g with err_param: it wants the usual pairing.
+                        debugLog("LUMIX: newer pairing refused (\(error.code)); trying the usual one")
+                        pairingKind = .standard
+                    }
+                } else {
                     pairingKind = .standard
                 }
-            } else {
-                pairingKind = .standard
             }
-        }
-        var attempt = 0
-        let deadline = Date().addingTimeInterval(90)
-        pairing: while pairingKind == .standard {
-            attempt += 1
-            do {
-                let reply = try await lumixCommand([("mode", "accctrl"), ("type", "req_acc"), ("value", uuid),
-                                                    ("value2", PanasonicSession.deviceName)], timeout: 5)
-                let result = Self.lumixResult(reply)
-                if result.hasPrefix("ok_under_research") {
-                    camera.status = "On the camera, choose Yes to allow this \(Platform.device)…"
-                    guard Date() < deadline else {
-                        throw CameraError("The camera is still waiting. Choose Yes on the camera's screen, then \(Platform.tap) Connect again.")
+            var attempt = 0
+            let deadline = Date().addingTimeInterval(90)
+            pairing: while pairingKind == .standard {
+                attempt += 1
+                do {
+                    let reply = try await lumixCommand([("mode", "accctrl"), ("type", "req_acc"), ("value", uuid),
+                                                        ("value2", PanasonicSession.deviceName)], timeout: 5)
+                    let result = Self.lumixResult(reply)
+                    if result.hasPrefix("ok_under_research") {
+                        camera.status = "On the camera, choose Yes to allow this \(Platform.device)…"
+                        guard Date() < deadline else {
+                            throw CameraError("The camera is still waiting. Choose Yes on the camera's screen, then \(Platform.tap) Connect again.")
+                        }
+                        try await Task.sleep(for: .seconds(1))
+                        continue
                     }
-                    try await Task.sleep(for: .seconds(1))
-                    continue
+                    let fields = reply.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    if fields.count > 1, !fields[1].isEmpty { camera.cameraName = fields[1] }
+                    break pairing
+                } catch let error as PanasonicError where ["err_non_support", "err_param"].contains(error.code) {
+                    // Older bodies (GH4) don't pair; carry on. A body that has to pair (an S9 before
+                    // firmware 1.1) can't go on without it: say so instead of failing on every command.
+                    if camera.profile?.minFirmware != nil { throw error }
+                    break pairing
+                } catch is URLError where attempt < 3 {
+                    // The first request can fail while iOS shows the Local Network prompt.
+                    camera.status = "No answer yet, retrying (\(attempt + 1)/3)…"
+                    try await Task.sleep(for: .milliseconds(1500))
                 }
-                let fields = reply.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                if fields.count > 1, !fields[1].isEmpty { camera.cameraName = fields[1] }
-                break pairing
-            } catch let error as PanasonicError where ["err_non_support", "err_param"].contains(error.code) {
-                break pairing   // older bodies (GH4) don't pair; carry on
-            } catch is URLError where attempt < 3 {
-                // The first request can fail while iOS shows the Local Network prompt.
-                camera.status = "No answer yet, retrying (\(attempt + 1)/3)…"
-                try await Task.sleep(for: .milliseconds(1500))
             }
+        } catch {
+            throw withFirmwareHint(error)
         }
 
         camera.status = "Reading camera info…"
@@ -277,6 +285,11 @@ final class PanasonicDriver: CameraDriver {
             applyLumixState(state)
             version = MiniXML.parse(Data(state.utf8))?.firstDescendant(named: ["version"])?.trimmedText
         }
+        // Logged, not enforced: it isn't confirmed that getstate's <version> is the body's firmware.
+        if let minimum = camera.profile?.minFirmware, let version,
+           let order = ModelProfile.compareFirmware(version, minimum), order < 0 {
+            debugLog("LUMIX: getstate version \(version) is below \(minimum), the oldest firmware with remote shooting on this body")
+        }
         if let allmenu = await lumixMenu(model: model, version: version) {
             camera.rawCommandList = allmenu
             parseLumixMenu(allmenu)
@@ -285,6 +298,19 @@ final class PanasonicDriver: CameraDriver {
         debugLog("LUMIX connected: \(camera.cameraName ?? "?")\n\(info)")
         camera.cameraName = camera.profile?.name ?? camera.cameraName ?? "LUMIX"
         startKeepAlive()
+    }
+
+    /// On a body with a minimum firmware (profile.minFirmware), a pairing refusal or no answer at all
+    /// most likely means older firmware without remote shooting: say which firmware it needs. Errors
+    /// with a clear cause of their own (the user said No, another phone is connected) are left alone.
+    private func withFirmwareHint(_ error: Error) -> Error {
+        guard let hint = camera.profile?.firmwareHint else { return error }
+        if let lumix = error as? PanasonicError {
+            guard ["err_param", "err_non_support", "err_unsuitable_app", "err_reject"].contains(lumix.code) else { return error }
+            return CameraError("The camera turned down remote shooting (\(lumix.code)). \(hint)")
+        }
+        if error is URLError { return CameraError("\(error.localizedDescription) \(hint)") }
+        return error
     }
 
     /// getinfo&type=allmenu: about 150 KB on a G7, which can take over 20 s on the camera's Wi-Fi. It
@@ -339,7 +365,8 @@ final class PanasonicDriver: CameraDriver {
                 return
             }
             guard Date() < deadline else {
-                throw CameraError("The camera didn't accept this \(Platform.device). Choose Yes on the camera's screen if it asks, then \(Platform.tap) Connect again. (Newer LUMIX pairing is new in Shutterlink; if it keeps failing, please tell us.)")
+                let firmware = camera.profile?.firmwareHint.map { " " + $0 } ?? ""
+                throw CameraError("The camera didn't accept this \(Platform.device). Choose Yes on the camera's screen if it asks, then \(Platform.tap) Connect again.\(firmware) (Newer LUMIX pairing is new in Shutterlink; if it keeps failing, please tell us.)")
             }
             if fields.first?.hasPrefix("ok_under_research") == true {
                 camera.status = "On the camera, choose Yes to allow this \(Platform.device)…"

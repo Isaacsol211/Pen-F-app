@@ -253,48 +253,55 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
         val description = readDeviceDescription()
         camera.profile = ModelProfiles.find(CameraBrand.PANASONIC, description.model)
         camera.profile?.unsupportedReason?.let { throw CameraException(it) }
-        var pairing = if (description.encrypted) LumixPairing.NEWER else (camera.profile?.pairing ?: LumixPairing.STANDARD)
-        debugLog("LUMIX model ${description.model ?: "?"} → ${camera.profile?.name ?: "not in the model table"}, pairing $pairing")
-        if (pairing == LumixPairing.NEWER) {
-            val udn = description.udn
-            if (udn != null) {
-                try {
-                    encryptedPairing(udn)
-                } catch (e: PanasonicException) {
-                    if (e.code !in setOf("err_param", "err_non_support")) throw e
-                    // e.g. the original S5 answers req_acc_g with err_param: it wants the usual pairing.
-                    debugLog("LUMIX: newer pairing refused (${e.code}); trying the usual one")
+        // Errors while pairing on a body with a minimum firmware (S9: 1.1) say which firmware it needs.
+        try {
+            var pairing = if (description.encrypted) LumixPairing.NEWER else (camera.profile?.pairing ?: LumixPairing.STANDARD)
+            debugLog("LUMIX model ${description.model ?: "?"} → ${camera.profile?.name ?: "not in the model table"}, pairing $pairing")
+            if (pairing == LumixPairing.NEWER) {
+                val udn = description.udn
+                if (udn != null) {
+                    try {
+                        encryptedPairing(udn)
+                    } catch (e: PanasonicException) {
+                        if (e.code !in setOf("err_param", "err_non_support")) throw e
+                        // e.g. the original S5 answers req_acc_g with err_param: it wants the usual pairing.
+                        debugLog("LUMIX: newer pairing refused (${e.code}); trying the usual one")
+                        pairing = LumixPairing.STANDARD
+                    }
+                } else {
                     pairing = LumixPairing.STANDARD
                 }
-            } else {
-                pairing = LumixPairing.STANDARD
             }
-        }
-        var attempt = 0
-        val deadline = System.currentTimeMillis() + 90_000
-        while (pairing == LumixPairing.STANDARD) {
-            attempt++
-            try {
-                val reply = lumixCommand(listOf("mode" to "accctrl", "type" to "req_acc", "value" to uuid, "value2" to DEVICE_NAME), timeout = 5.0)
-                if (lumixResult(reply).startsWith("ok_under_research")) {
-                    camera.status = "On the camera, choose Yes to allow this phone…"
-                    if (System.currentTimeMillis() > deadline) {
-                        throw CameraException("The camera is still waiting. Choose Yes on the camera's screen, then tap Connect again.")
+            var attempt = 0
+            val deadline = System.currentTimeMillis() + 90_000
+            while (pairing == LumixPairing.STANDARD) {
+                attempt++
+                try {
+                    val reply = lumixCommand(listOf("mode" to "accctrl", "type" to "req_acc", "value" to uuid, "value2" to DEVICE_NAME), timeout = 5.0)
+                    if (lumixResult(reply).startsWith("ok_under_research")) {
+                        camera.status = "On the camera, choose Yes to allow this phone…"
+                        if (System.currentTimeMillis() > deadline) {
+                            throw CameraException("The camera is still waiting. Choose Yes on the camera's screen, then tap Connect again.")
+                        }
+                        delay(1000)
+                        continue
                     }
-                    delay(1000)
-                    continue
+                    val fields = reply.split(",").map { it.trim() }
+                    if (fields.size > 1 && fields[1].isNotEmpty()) camera.cameraName = fields[1]
+                    break
+                } catch (e: PanasonicException) {
+                    // Older bodies (GH4) don't pair; carry on. A body that has to pair (an S9 before firmware
+                    // 1.1) can't go on without it: say so instead of failing on every command.
+                    if (e.code in setOf("err_non_support", "err_param") && camera.profile?.minFirmware == null) break
+                    throw e
+                } catch (e: IOException) {
+                    if (e is CameraHttpException || attempt >= 3) throw e
+                    camera.status = "No answer yet, retrying (${attempt + 1}/3)…"
+                    delay(1500)
                 }
-                val fields = reply.split(",").map { it.trim() }
-                if (fields.size > 1 && fields[1].isNotEmpty()) camera.cameraName = fields[1]
-                break
-            } catch (e: PanasonicException) {
-                if (e.code in setOf("err_non_support", "err_param")) break   // older bodies (GH4) don't pair
-                throw e
-            } catch (e: IOException) {
-                if (e is CameraHttpException || attempt >= 3) throw e
-                camera.status = "No answer yet, retrying (${attempt + 1}/3)…"
-                delay(1500)
             }
+        } catch (e: Exception) {
+            throw withFirmwareHint(e)
         }
 
         camera.status = "Reading camera info…"
@@ -319,6 +326,12 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
             applyLumixState(state)
             version = MiniXml.parse(state)?.firstDescendant("version")?.trimmedText?.takeIf { it.isNotEmpty() }
         }
+        // Logged, not enforced: it isn't confirmed that getstate's <version> is the body's firmware.
+        val minimum = camera.profile?.minFirmware
+        val reported = version
+        if (minimum != null && reported != null && (ModelProfile.compareFirmware(reported, minimum) ?: 0) < 0) {
+            debugLog("LUMIX: getstate version $reported is below $minimum, the oldest firmware with remote shooting on this body")
+        }
         lumixMenu(model, version)?.let {
             camera.rawCommandList = it
             parseLumixMenu(it)
@@ -328,6 +341,22 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
         camera.profile?.name?.let { camera.cameraName = it }
         if (camera.cameraName == null) camera.cameraName = "LUMIX"
         startKeepAlive()
+    }
+
+    /**
+     * On a body with a minimum firmware (profile.minFirmware), a pairing refusal or no answer at all most
+     * likely means older firmware without remote shooting: say which firmware it needs. Errors with a
+     * clear cause of their own (the user said No, another phone is connected) are left alone.
+     */
+    private fun withFirmwareHint(e: Exception): Exception {
+        val hint = camera.profile?.firmwareHint ?: return e
+        if (e is CancellationException) return e
+        if (e is PanasonicException) {
+            if (e.code !in setOf("err_param", "err_non_support", "err_unsuitable_app", "err_reject")) return e
+            return CameraException("The camera turned down remote shooting (${e.code}). $hint")
+        }
+        if (e is IOException && e !is CameraHttpException) return CameraException("${e.message ?: "The camera didn't answer."} $hint")
+        return e
     }
 
     /**
@@ -392,7 +421,8 @@ class PanasonicDriver(private val camera: CameraModel) : CameraDriver {
                 return
             }
             if (System.currentTimeMillis() > deadline) {
-                throw CameraException("The camera didn't accept this phone. Choose Yes on the camera's screen if it asks, then tap Connect again. (Newer LUMIX pairing is experimental in this app.)")
+                val firmware = camera.profile?.firmwareHint?.let { " $it" } ?: ""
+                throw CameraException("The camera didn't accept this phone. Choose Yes on the camera's screen if it asks, then tap Connect again.$firmware (Newer LUMIX pairing is experimental in this app.)")
             }
             if (fields.firstOrNull()?.startsWith("ok_under_research") == true) camera.status = "On the camera, choose Yes to allow this phone…"
             delay(1000)

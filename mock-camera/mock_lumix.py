@@ -28,6 +28,10 @@ the UPnP description advertises X_CamCapability ending in 1, pairing is
 req_acc_g then req_acc_e (UDN and name as lowercase hex), and every later
 cam.cgi request must carry the session id in an X-SESSION_ID header.
 It also stops streaming if the app stops polling getstate for 10 seconds.
+
+--no-remote acts like a body whose firmware has no Wi-Fi remote yet (an S9 before
+firmware 1.1): every pairing request answers err_non_support. Try it with
+--model DC-S9 to see the app name the firmware it needs.
 """
 import datetime
 import math
@@ -71,6 +75,7 @@ EXPOSURE = [("0" if t == 0 else (f"{t // 3}" if t % 3 == 0 else f"{t}/3")) for t
 CHOICES = {"iso": ISO, "exposure": EXPOSURE, "whitebalance": WB}   # setsetting types = MockLumix attributes
 STICKY_DRIVE = False   # --sticky-drive: answer ok to drive mode changes but keep the old one (seen on a GM1S)
 NO_CARD = False   # --no-card: getstate says sd_memory unset and capture answers err_critical (a GH3 did this)
+NO_REMOTE = False   # --no-remote: pairing answers err_non_support (an S9 before firmware 1.1)
 
 # The extra settings, shaped like the real DMC-G7's allmenu (captured Nov 2026): headings with a
 # title id, choices whose sub-items carry value2, cmd_value2="__value__" where the app fills in a
@@ -355,6 +360,9 @@ class CamHandler(QuietHandler):
         return False
 
     def mode_accctrl(self, q):
+        if NO_REMOTE:
+            print("  (no Wi-Fi remote in this firmware: err_non_support)")
+            return self.result("err_non_support")
         if ENCRYPTED:
             return self.encrypted_accctrl(q)
         if q.get("type") != "req_acc":
@@ -732,12 +740,15 @@ def main():
                     help="answer ok to drive mode changes but keep the old one (a GM1S does this)")
     ap.add_argument("--no-card", action="store_true",
                     help="no memory card: getstate says sd_memory unset and capture answers err_critical")
+    ap.add_argument("--no-remote", action="store_true",
+                    help="firmware without the Wi-Fi remote (S9 before 1.1): pairing answers err_non_support")
     args = ap.parse_args()
-    global ENCRYPTED, MODEL, STICKY_DRIVE, NO_CARD
+    global ENCRYPTED, MODEL, STICKY_DRIVE, NO_CARD, NO_REMOTE
     ENCRYPTED = args.encrypted
     MODEL = args.model
     STICKY_DRIVE = args.sticky_drive
     NO_CARD = args.no_card
+    NO_REMOTE = args.no_remote
 
     cam = MockLumix(load_frames(), refuse=args.refuse)
     CamHandler.cam = MediaHandler.cam = cam
