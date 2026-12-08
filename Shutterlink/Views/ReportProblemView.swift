@@ -12,7 +12,7 @@ struct ReportProblemView: View {
     /// The Wi-Fi network's name, when iOS tells the app (networks it joined, or with location access).
     @State private var wifiName: String?
 
-    static let address = "isaacsolomon211@gmail.com"
+    static let address = "labs@thoughtfulrobots.ai"
 
     var body: some View {
         VStack(spacing: 0) {

@@ -1,6 +1,6 @@
 # Shutterlink privacy policy
 
-Effective 28 November 2026
+Effective 8 December 2026
 
 Shutterlink is an iPhone, iPad and Apple Watch remote for cameras, published on the App Store as Shutterlink Remote by Apexmerce Solutions Private Limited, and an Android app published on Google Play under the same name. This policy covers both.
 
@@ -31,7 +31,7 @@ Shutterlink Remote for Android works the same way, with these differences:
 - **Wi-Fi.** Joining the camera's Wi-Fi uses the Nearby devices permission (Android 13 and later) or location (Android 10 to 12). The network name and password stay on your phone, the password encrypted with a key in the Android Keystore.
 - **Photos.** Downloaded pictures go to Pictures ▸ Shutterlink on your phone, RAW files to Download ▸ Shutterlink ▸ RAW.
 - **Report a problem.** Works the same as on iPhone: nothing is sent unless you send the email yourself.
-- **Purchases.** The free trial and the unlock go through Google Play. Google handles the payment; we don't receive your name or payment details. The app keeps the date of its first launch on your phone to count the free trial.
+- **Purchases.** The free trial and the unlock go through Google Play. Google handles the payment; we don't receive your name or payment details. The app keeps the date the free trial started on your phone, and also in Google's Block Store (part of Google Play services, backed up to your Google account only when it can be end-to-end encrypted, which needs a screen lock), so reinstalling the app doesn't restart the trial. It's only that date; we can't read it, and it's removed if you delete your Google backup.
 
 ## Purchases
 
@@ -51,4 +51,4 @@ If this policy changes, the new version will be posted here with a new date.
 
 ## Contact
 
-Questions about this policy: email isaacsolomon211@gmail.com or open an issue at https://github.com/Isaacsol211/Pen-F-app/issues.
+Questions about this policy: email labs@thoughtfulrobots.ai or open an issue at https://github.com/Isaacsol211/Pen-F-app/issues.

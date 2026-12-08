@@ -126,7 +126,7 @@ private fun NoteField(value: String, onChange: (String) -> Unit) {
 /** Building the report and handing it to a mail app, the share sheet or the clipboard. */
 object ProblemReport {
     /** The developer's support address (the same as the iOS app's). */
-    const val ADDRESS = "isaacsolomon211@gmail.com"
+    const val ADDRESS = "labs@thoughtfulrobots.ai"
     private const val FILE_NAME = "shutterlink-report.txt"
     /** The command list can be long; the copies that travel as text keep this much of it. */
     private const val TEXT_COMMAND_LIST = 20_000

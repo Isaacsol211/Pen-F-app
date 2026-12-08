@@ -4,7 +4,7 @@ Shutterlink (Shutterlink Remote on the App Store) is a remote for Wi-Fi cameras 
 
 ## Contact
 
-- **Email:** [isaacsolomon211@gmail.com](mailto:isaacsolomon211@gmail.com)
+- **Email:** [labs@thoughtfulrobots.ai](mailto:labs@thoughtfulrobots.ai)
 - **GitHub:** [open an issue](https://github.com/Isaacsol211/Pen-F-app/issues)
 
 We usually reply within a few days.
