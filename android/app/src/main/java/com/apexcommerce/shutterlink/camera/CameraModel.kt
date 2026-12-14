@@ -430,7 +430,10 @@ class CameraModel private constructor(val context: Context) {
             debugLog("connect: brand=${if (autoDetectBrand) "auto" else brand.id} host=$host wifi=${CameraNetwork.wifiAddress() ?: "none"} ua=$userAgent")
             if (autoDetectBrand) {
                 status = "Finding out which camera this is…"
-                val found = BrandDetector.detect(host) ?: throw CameraException(BrandDetector.notFoundMessage(CameraNetwork.wifiAddress()))
+                val found = BrandDetector.detect(host)
+                    // Not on a camera's access point: a LUMIX may have joined the same router (Via Network).
+                    ?: (if (host.isEmpty()) discoverLumix() else null)?.let { CameraBrand.PANASONIC to it }
+                    ?: throw CameraException(BrandDetector.notFoundMessage(CameraNetwork.wifiAddress(), CameraNetwork.wifiSsid(), BrandDetector.isSamsung))
                 debugLog("auto-detect: ${found.first.id} at ${found.second}")
                 brand = found.first
                 target = found.second
@@ -438,6 +441,11 @@ class CameraModel private constructor(val context: Context) {
                 BrandDetector.nearbyHost(brand)?.let {
                     debugLog("${brand.id} answered at $it")
                     target = it
+                }
+                // LUMIX picked, phone off 192.168.54.x: the usual address first, then a search of this network.
+                if (brand == CameraBrand.PANASONIC && target == brand.defaultHost &&
+                    LumixDiscovery.shouldDiscover(CameraNetwork.wifiAddress()) && !BrandDetector.probe(brand, target)) {
+                    discoverLumix()?.let { target = it }
                 }
             }
             ssidHint = brand.ssidHint
@@ -465,6 +473,20 @@ class CameraModel private constructor(val context: Context) {
             lastError = describe(e, connectionHost)
             teardown()
         }
+    }
+
+    /**
+     * A LUMIX on the phone's Wi-Fi found by an SSDP search, when the phone isn't on a LUMIX access point;
+     * null when none answered (or the phone is on one). Logged, so problem reports show the search.
+     */
+    private suspend fun discoverLumix(): String? {
+        if (!LumixDiscovery.shouldDiscover(CameraNetwork.wifiAddress())) return null
+        status = "Looking for a LUMIX on this Wi-Fi network…"
+        val started = System.currentTimeMillis()
+        val found = LumixDiscovery.discover()
+        val summary = if (found.isEmpty()) "no LUMIX answered" else found.joinToString { "${it.host} ${it.model ?: "LUMIX"}" }
+        appendLog(LogEntry(started, "SSDP", "LUMIX search on this network: $summary", null, System.currentTimeMillis() - started, summary, note = true))
+        return found.firstOrNull()?.host
     }
 
     /** The address drivers talk to: the connected one, else the setting, else the brand's default. */
@@ -919,7 +941,8 @@ class CameraModel private constructor(val context: Context) {
         val subnet = wifi?.let { CameraNetwork.otherNetwork(it, host) }
         val hint = if (subnet != null) {
             val ssid = CameraNetwork.wifiSsid()
-            "This phone is on another Wi-Fi network${ssid?.let { " \"$it\"" } ?: ""} ($wifi), not the camera's ($subnet.x). Open Settings ▸ Wi-Fi and join $ssidHint. Android may say the camera's network has no internet: stay connected anyway."
+            "This phone is on another Wi-Fi network${ssid?.let { " \"$it\"" } ?: ""} ($wifi), not the camera's ($subnet.x). Open Settings ▸ Wi-Fi and join $ssidHint. Android may say the camera's network has no internet: stay connected anyway. " +
+                BrandDetector.wrongNetworkAdvice(BrandDetector.isSamsung, lumix = brand == CameraBrand.PANASONIC)
         } else if (wifi != null) {
             val ssid = CameraNetwork.wifiSsid()
             "This phone is on Wi-Fi${ssid?.let { " \"$it\"" } ?: ""} ($wifi), but probably not the camera's network: home routers often use 192.168.0.x too. Open Settings ▸ Wi-Fi and check it's $ssidHint. Android may say the network has no internet: stay connected anyway."

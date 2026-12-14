@@ -223,6 +223,29 @@ object CameraNetwork {
         return null
     }
 
+    /**
+     * Ties a UDP socket to the phone's Wi-Fi (the bound network, else any Wi-Fi), so an SSDP search goes
+     * out on Wi-Fi even when Android's default network is mobile data.
+     */
+    fun bindSocket(socket: java.net.DatagramSocket) {
+        val network = wifiNetwork() ?: return
+        runCatching { network.bindSocket(socket) }.onFailure { debugLog("bindSocket: $it") }
+    }
+
+    /**
+     * Runs [block] while holding a Wi-Fi multicast lock, so replies to an SSDP search (and multicast
+     * announcements) aren't filtered out by the Wi-Fi chip's power saving.
+     */
+    fun <T> withMulticastLock(block: () -> T): T {
+        val lock = runCatching { wifi.createMulticastLock("Shutterlink SSDP").apply { setReferenceCounted(false); acquire() } }
+            .onFailure { debugLog("multicast lock: $it") }.getOrNull()
+        try {
+            return block()
+        } finally {
+            runCatching { lock?.release() }
+        }
+    }
+
     fun leaveJoined() {
         joinCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         joinCallback = null
