@@ -79,9 +79,30 @@ object BrandDetector {
         return null
     }
 
-    fun notFoundMessage(wifi: String?): String =
-        if (wifi == null) "This phone isn't on Wi-Fi. Turn on the camera's smartphone Wi-Fi, join its network in Settings ▸ Wi-Fi (or with Join camera Wi-Fi below), then tap Connect."
-        else "No camera answered (this phone is at $wifi). Check that Settings ▸ Wi-Fi shows the camera's network, or pick your brand above."
+    /**
+     * Why auto-detect found nothing. [ssid] is the Wi-Fi's name when Android reveals it; [samsung] adds
+     * the One UI settings that move a phone off a camera network that has no internet.
+     */
+    fun notFoundMessage(wifi: String?, ssid: String? = null, samsung: Boolean = false): String = when {
+        wifi == null -> "This phone isn't on Wi-Fi. Turn on the camera's smartphone Wi-Fi, join its network in Settings ▸ Wi-Fi (or with Join camera Wi-Fi below), then tap Connect."
+        // On an address no camera access point hands out: almost certainly a home or office router.
+        candidates(wifi).size >= CameraBrand.entries.size ->
+            "No camera answered. This phone is on another Wi-Fi network${ssid?.let { " \"$it\"" } ?: ""} ($wifi), not a camera's own network " +
+                "(a LUMIX gives phones 192.168.54.x). Join the camera's Wi-Fi in Settings ▸ Wi-Fi and stay connected even though it has no internet. " +
+                wrongNetworkAdvice(samsung)
+        else -> "No camera answered (this phone is at $wifi). Check that Settings ▸ Wi-Fi shows the camera's network, or pick your brand above."
+    }
+
+    /** What else to try when the phone is on a network other than the camera's. */
+    fun wrongNetworkAdvice(samsung: Boolean, lumix: Boolean = true): String = listOfNotNull(
+        if (samsung) "On Samsung: in Settings ▸ Connections ▸ Wi-Fi ▸ Intelligent Wi-Fi, turn off Switch to mobile data, and tap Keep Wi-Fi connection if the phone asks." else null,
+        if (lumix) "If the camera joined this network itself (LUMIX Via Network), type the IP address the camera shows into Advanced ▸ Camera address."
+        else "Or type the camera's IP address into Advanced ▸ Camera address.",
+    ).joinToString(" ")
+
+    /** Whether this phone runs Samsung's One UI (for its Wi-Fi switching advice). */
+    val isSamsung: Boolean
+        get() = runCatching { android.os.Build.MANUFACTURER }.getOrNull()?.equals("samsung", ignoreCase = true) == true
 
     // MARK: - Probes
 
