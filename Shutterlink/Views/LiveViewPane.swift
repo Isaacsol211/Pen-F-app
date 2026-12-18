@@ -33,6 +33,33 @@ struct LiveViewPane: View {
                     LiveImage()
                         .frame(width: imageRect.width, height: imageRect.height)
                         .offset(x: imageRect.minX, y: imageRect.minY)
+                        .accessibilityHidden(true)   // the "Live view" element below says what's in it
+                }
+
+                if !showLoupe {
+                    // VoiceOver can't tap a point in the picture, so the picture is one element that
+                    // describes the frame and offers focus points as actions.
+                    Color.clear
+                        .frame(width: imageRect.width, height: imageRect.height)
+                        .offset(x: imageRect.minX, y: imageRect.minY)
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel("Live view")
+                        .accessibilityValue(LiveViewDescription.text(camera))
+                        .accessibilityAddTraits(.updatesFrequently)
+                        .accessibilityHint(camera.capabilities.tapToFocus ? "Actions set the focus point." : "")
+                        .accessibilityActions {
+                            if camera.capabilities.tapToFocus || camera.touchShutter {
+                                ForEach(LiveViewDescription.focusPoints, id: \.name) { point in
+                                    Button(camera.touchShutter ? "Shoot, focusing \(point.name)" : "Focus \(point.name)") {
+                                        Task { await camera.tapFocus(normalized: point.at) }
+                                    }
+                                }
+                            }
+                            if camera.focusPoint != nil {
+                                Button("Clear focus point") { Task { await camera.clearFocus() } }
+                            }
+                        }
                 }
 
                 if showGrid && !showLoupe {
@@ -514,5 +541,47 @@ private struct FocusMeter: View {
         .accessibilityElement()
         .accessibilityLabel("Focus meter")
         .accessibilityValue(atPeak ? "Sharpest" : "\(Int(fraction * 100)) percent of best")
+    }
+}
+
+/// The live picture in words, for VoiceOver: what's in it (from the scene classifier), how bright it
+/// is, whether highlights are blown, whether it's level, and where focus is.
+enum LiveViewDescription {
+    static let focusPoints: [(name: String, at: CGPoint)] = [
+        ("in the centre", CGPoint(x: 0.5, y: 0.5)),
+        ("top left", CGPoint(x: 1.0 / 6, y: 1.0 / 6)), ("top", CGPoint(x: 0.5, y: 1.0 / 6)),
+        ("top right", CGPoint(x: 5.0 / 6, y: 1.0 / 6)), ("left", CGPoint(x: 1.0 / 6, y: 0.5)),
+        ("right", CGPoint(x: 5.0 / 6, y: 0.5)), ("bottom left", CGPoint(x: 1.0 / 6, y: 5.0 / 6)),
+        ("bottom", CGPoint(x: 0.5, y: 5.0 / 6)), ("bottom right", CGPoint(x: 5.0 / 6, y: 5.0 / 6)),
+    ]
+
+    @MainActor static func text(_ camera: CameraModel) -> String {
+        guard camera.liveViewRunning else { return "Off" }
+        var parts: [String] = []
+        if let signals = camera.sceneSignals {
+            let seen = signals.labels.filter { $0.value >= 0.5 }.sorted { $0.value > $1.value }.prefix(3)
+                .map { $0.key.replacingOccurrences(of: "_", with: " ") }
+            if !seen.isEmpty { parts.append("Looks like " + seen.joined(separator: ", ")) }
+            let light: String = switch signals.brightness {
+            case ..<0.03: "very dark"
+            case ..<0.1: "dark"
+            case ..<0.35: "medium brightness"
+            case ..<0.6: "bright"
+            default: "very bright"
+            }
+            parts.append(light)
+            if signals.clipped >= 0.02 { parts.append("\(Int((signals.clipped * 100).rounded())) percent blown highlights") }
+            if let tilt = signals.tilt {
+                let degrees = Int(abs(tilt).rounded())
+                // Vision measures the horizon counter-clockwise: positive means it rises to the right.
+                parts.append(degrees == 0 ? "horizon level"
+                             : "horizon \(degrees) degree\(degrees == 1 ? "" : "s") off level, \(tilt > 0 ? "right" : "left") side high")
+            }
+        }
+        if let point = camera.focusPoint {
+            let name = focusPoints.min { hypot($0.at.x - point.x, $0.at.y - point.y) < hypot($1.at.x - point.x, $1.at.y - point.y) }?.name ?? ""
+            parts.append((camera.liveInfo.afState == 1 ? "focus locked " : "focusing ") + name)
+        }
+        return parts.isEmpty ? "Live" : parts.joined(separator: ", ")
     }
 }

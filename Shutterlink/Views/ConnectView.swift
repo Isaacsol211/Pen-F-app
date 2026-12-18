@@ -280,6 +280,7 @@ struct ConnectView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
             CapsLabel("Your cameras")
+                .accessibilityAddTraits(.isHeader)
             Text("No cameras yet")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.text)
@@ -297,14 +298,17 @@ struct ConnectView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 CapsLabel("Your cameras")
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(editingCameras ? "Done" : "Edit") {
                     withAnimation(.snappy) { editingCameras.toggle() }
                 }
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.text)
-                .frame(minHeight: Theme.target)
+                .frame(minWidth: Theme.target, minHeight: Theme.target)
+                .contentShape(.rect)
                 .disabled(camera.phase != .disconnected)
+                .accessibilityLabel(editingCameras ? "Done editing cameras" : "Edit cameras")
             }
             .padding(.bottom, -10)
             // Under the heading, as designed (103).
@@ -376,6 +380,7 @@ struct ConnectView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(saved.name), \(saved.brand.title), last used \(lastUsed)")
+        .accessibilityValue(connecting ? "Connecting" : "")
         .accessibilityHint("Connects to this camera")
         .accessibilityAddTraits(.isButton)
     }
@@ -393,6 +398,7 @@ struct ConnectView: View {
         }
         .buttonStyle(.plain)
         .disabled(camera.phase != .disconnected)
+        .accessibilityLabel("Add a camera")
     }
 
     private func addButton(minHeight: CGFloat) -> some View {
@@ -413,10 +419,12 @@ struct ConnectView: View {
         }
         .buttonStyle(.plain)
         .disabled(camera.phase != .disconnected)
+        .accessibilityLabel("Add a camera")
     }
 
     private func card(_ saved: SavedCamera, hero: Bool = false) -> some View {
         let connecting = camera.phase == .connecting && connectingID == saved.id
+        let spokenState: String = connecting ? "Connecting" : ""
         let lastUsed = saved.lastUsed.formatted(.relative(presentation: .named))
         return Button {
             connectingID = saved.id
@@ -495,6 +503,7 @@ struct ConnectView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(saved.name), \(saved.brand.title), last used \(lastUsed)")
+        .accessibilityValue(spokenState)
         .accessibilityHint("Connects to this camera")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: "Forget this camera") { camera.forget(saved) }

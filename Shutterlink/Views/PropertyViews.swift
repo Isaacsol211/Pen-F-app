@@ -21,8 +21,11 @@ struct ValueDial: View {
         // is what's left over.
         VStack(spacing: 0) {
             if let readoutLabel {
-                DialReadout(label: readoutLabel, value: Self.readoutText(property.name, selection))
+                DialReadout(label: readoutLabel, value: Self.readoutText(property.name, selection),
+                            spoken: PropertyFormat.spokenSetting(property.name, selection))
                     .padding(.top, 10)
+                    // The dial under it says the same thing, and is the one you can turn.
+                    .accessibilityHidden(true)
             }
             Spacer(minLength: 6)
             dial
@@ -37,6 +40,8 @@ struct ValueDial: View {
                    isMajor: { Self.isMajor(property.name, $0) },
                    isAnchor: { property.name == "expcomp" && Double($0) == 0 },
                    selection: $selection,
+                   accessibilityName: PropertyFormat.spokenTitle(property.name),
+                   spokenValue: { PropertyFormat.spoken(property.name, $0) },
                    onCommit: { if $0 != property.value { onCommit($0) } })
     }
 
@@ -146,7 +151,7 @@ struct PropertyOptionsList: View {
                             } label: {
                                 Text(PropertyFormat.display(property.name, options[i]))
                                     .font(.num(lerp(Self.sizes, d), weight: isCentre ? .semibold : .medium))
-                                    .foregroundStyle(isCentre ? Theme.text : Color(hex: 0xA9A8A2))
+                                    .foregroundStyle(isCentre ? Theme.text : Theme.secondary)
                                     .opacity(max(0.15, 1 - abs(d) * 0.22))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.3)
@@ -156,7 +161,7 @@ struct PropertyOptionsList: View {
                             }
                             .buttonStyle(.plain)
                             .position(x: geo.size.width / 2, y: mid + (d < 0 ? -1 : 1) * lerp(Self.offsets, d))
-                            .accessibilityLabel(PropertyFormat.display(property.name, options[i]))
+                            .accessibilityLabel(PropertyFormat.spoken(property.name, options[i]))
                             .accessibilityAddTraits(options[i] == current.value ? .isSelected : [])
                         }
                     }

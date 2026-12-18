@@ -34,6 +34,7 @@ struct RemoteView: View {
     @State private var showMore = false
     @AppStorage(VolumeShutterKey.enabled) private var volumeShutter = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         GeometryReader { geo in
@@ -89,7 +90,7 @@ struct RemoteView: View {
         .task { await camera.runSceneAssistant() }
         // The Mac menu bar and iPad keyboard shortcuts (see KeyCommands.swift).
         .focusedSceneValue(\.remoteActions, remoteActions)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        // Every text size, up to the largest accessibility sizes: the readouts wrap instead of shrinking.
         // Red night-vision mode keeps your eyes dark-adapted under the stars. Applied only when on:
         // a colour filter over the whole screen forces it to re-render offscreen on every frame.
         // The design's bottom panels (208, 209, 219–221), drawn by the app, edge to edge.
@@ -213,7 +214,9 @@ struct RemoteView: View {
                     .aspectRatio(4.0 / 3.0, contentMode: .fit)
                     // On short phones (iPhone SE: 647 pt) the full-width picture would push the shutter row
                     // off the bottom, so the picture gives up the height the controls under it need.
-                    .frame(maxHeight: max(180, height - Self.portraitControlsHeight))
+                    // Larger text wraps the readouts onto a second row, so the picture gives up that too.
+                    .frame(maxHeight: max(180, height - Self.portraitControlsHeight
+                                               - (typeSize.isAccessibilitySize ? 90 : typeSize > .xLarge ? 20 : 0)))
                     .overlay(alignment: .top) { ErrorBanner().padding(.top, 8) }
                 if camera.properties.isEmpty {
                     Text("Reading camera settings…")
@@ -804,9 +807,23 @@ struct LandscapeValues: View {
     @Binding var active: String?
 
     var body: some View {
+        // With larger text the row can outgrow the picture: then it scrolls sideways rather than
+        // running off the screen.
+        ViewThatFits(in: .horizontal) {
+            row
+            ScrollView(.horizontal, showsIndicators: false) { row }
+        }
+        // Over the picture: grows with the text size, but stops before it covers half the frame.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .animation(.snappy, value: active)
+        .disabled(camera.isBusyExposing)
+        .feedback(.select, trigger: active)
+    }
+
+    private var row: some View {
         let names = ExposureStrip.items(camera).filter { $0 != "takemode" }
         let selected = active ?? (names.contains("shutspeedvalue") ? "shutspeedvalue" : names.first)
-        HStack(alignment: .lastTextBaseline, spacing: 26) {
+        return HStack(alignment: .lastTextBaseline, spacing: 26) {
             ForEach(names, id: \.self) { name in
                 let on = name == selected
                 Button {
@@ -820,7 +837,7 @@ struct LandscapeValues: View {
                         }
                         Text(ExposureStrip.text(name, camera: camera))
                             .font(.num(on ? 40 : 22, weight: on ? .semibold : .medium))
-                            .foregroundStyle(on ? Theme.text : Color(hex: 0xC9C5BA))
+                            .foregroundStyle(on ? Theme.text : Theme.strip)
                             .lineLimit(1)
                             .fixedSize()
                     }
@@ -828,7 +845,8 @@ struct LandscapeValues: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(SettingSpec.spec(for: name)?.title ?? name): \(ExposureStrip.text(name, camera: camera))")
+                .accessibilityLabel(PropertyFormat.spokenSetting(name, ExposureStrip.text(name, camera: camera)))
+                .accessibilityHint("Shows the dial")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
             let extras = ["wbvalue", "drivemode"].compactMap { name in
@@ -837,17 +855,18 @@ struct LandscapeValues: View {
             if !extras.isEmpty {
                 Text(extras.joined(separator: " · "))
                     .font(.num(18, weight: .medium))
-                    .foregroundStyle(Color(hex: 0xC9C5BA))
+                    .foregroundStyle(Theme.strip)
                     .lineLimit(1)
                     .fixedSize()
+                    .accessibilityLabel(["wbvalue", "drivemode"].compactMap { name in
+                        camera.properties[name].map { PropertyFormat.spokenSetting(name, $0.value) }
+                    }.joined(separator: ". "))
             }
         }
         .padding(.bottom, 6)
         .padding(.leading, 22)
+        .padding(.trailing, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.snappy, value: selected)
-        .disabled(camera.isBusyExposing)
-        .feedback(.select, trigger: active)
     }
 }
 
@@ -869,6 +888,8 @@ struct ExposingReadout: View {
                 Text(Duration.seconds(shown.rounded(.down))
                     .formatted(.time(pattern: .minuteSecond(padMinuteToLength: open ? 2 : 1))))
                     .font(.num(100))
+                    // Already display size; growing it further would push it out of its box.
+                    .dynamicTypeSize(...DynamicTypeSize.large)
                     .monospacedDigit()
                     .foregroundStyle(Theme.text)
                     .contentTransition(.numericText(countsDown: camera.exposureDuration != nil))
@@ -1366,7 +1387,11 @@ struct ShutterButton: View {
         .animation(Motion.shutter, value: awaiting)
         .accessibilityElement()
         .accessibilityLabel(movie ? (camera.isRecordingMovie ? "Stop recording" : "Record movie") : "Shutter")
+        .accessibilityValue(accessibilityState(enabled: enabled))
+        .accessibilityHint(movie || !camera.isOpenEndedShutter ? ""
+                           : (camera.isShooting ? "Ends the exposure" : "Opens the shutter until you tap again"))
         .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(.startsMediaSession)
         .accessibilityAction {
             Task { await camera.pressShutterOnce() }
         }
@@ -1374,6 +1399,22 @@ struct ShutterButton: View {
 }
 
 extension ShutterButton {
+    /// What VoiceOver adds after "Shutter": why it can't fire, or what's running.
+    fileprivate func accessibilityState(enabled: Bool) -> String {
+        if camera.bracket.running {
+            return "\(camera.bracket.isFocusStack ? "Focus stack" : "Bracketing"), \(camera.bracket.done + 1) of \(camera.bracket.total)"
+        }
+        if camera.interval.running { return "Interval running, \(camera.interval.done) shots" }
+        if camera.isRecordingMovie { return "Recording" }
+        if camera.exposureStartedAt != nil {
+            return camera.exposureDuration.map { "Exposing for \(CameraModel.durationLabel($0))" } ?? "Shutter open"
+        }
+        if !enabled { return camera.mode == .rec ? "Busy" : "Not available right now" }
+        return camera.isOpenEndedShutter
+            ? PropertyFormat.spoken("shutspeedvalue", camera.properties["shutspeedvalue"]?.value ?? "")
+            : ""
+    }
+
     /// Shows the blades until the camera confirms, or for at most 5 s (a camera that never says).
     fileprivate func waitForCamera(since counter: Int) {
         awaiting = true

@@ -5,16 +5,18 @@ import SwiftUI
 /// Battery, shots left and warnings, from the camera's per-frame metadata.
 struct CameraStatusRow: View {
     @Environment(CameraModel.self) private var camera
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
 
     // The design's status (201, 223): "72% · 4,382 left" in 13 pt, the battery red when low, "Hot" in the accent.
     var body: some View {
         let info = camera.liveInfo
         HStack(spacing: 0) {
             if let battery = info.battery {
-                Text("\(battery)%")
+                // Low is red, and without colour it also gets a warning sign.
+                Text(battery <= 15 && withoutColor ? "\(Image(systemName: "exclamationmark.triangle.fill")) \(battery)%" : "\(battery)%")
                     .foregroundStyle(battery <= 15 ? Theme.red : Theme.secondary)
                     .contentTransition(.numericText(value: Double(battery)))
-                    .accessibilityLabel("Camera battery \(battery) percent")
+                    .accessibilityLabel("Camera battery \(battery) percent\(battery <= 15 ? ", low" : "")")
             }
             if let shots = info.shotsRemaining {
                 if info.battery != nil { Text(" · ").foregroundStyle(Theme.tertiary).accessibilityHidden(true) }
