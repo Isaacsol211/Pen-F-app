@@ -765,7 +765,9 @@ private struct DScreen<Screen: View>: ViewModifier {
                 screen().presentationSizing(.page).presentationBackground(Theme.background)
             }
         } else {
-            content.fullScreenCover(isPresented: $isPresented) { screen() }
+            // The camera is passed on explicitly: in a compact window on macOS 27 the cover doesn't inherit it,
+            // and every screen that reads it would crash.
+            content.fullScreenCover(isPresented: $isPresented) { screen().environment(CameraModel.shared) }
         }
     }
 }

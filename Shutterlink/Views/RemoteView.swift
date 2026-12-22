@@ -136,6 +136,10 @@ struct RemoteView: View {
         .fullScreenCover(isPresented: $pocketMode) { PocketModeView() }
         .fullScreenCover(isPresented: $showGallery) { GalleryView() }
         .onChange(of: showLoupe) { _, on in Task { await camera.setLoupe(on) } }
+        // Once the camera's settings are read, as the preset's steps depend on them.
+        .onChange(of: camera.properties.isEmpty ? nil : camera.linkedPreset, initial: true) { _, preset in
+            if let preset { openLinkedPreset(preset) }
+        }
         .onChange(of: camera.isMovieMode) {
             if activeSetting == "exposemovie", !camera.isMovieMode {
                 withAnimation(.snappy) { activeSetting = nil }
@@ -561,6 +565,31 @@ struct RemoteView: View {
     private func openFocusStackFromPresets() {
         UserDefaults.standard.set(true, forKey: "bracket.focus")
         leavePresets { withAnimation(.snappy) { open(.bracket) } }
+    }
+
+    /// Opens Presets at the one a link asked for, with the same unlock rule as the Presets tile. It only
+    /// shows it: applying it takes a tap.
+    private func openLinkedPreset(_ preset: PresetRecipe) {
+        camera.linkedPreset = nil
+        guard DeepLink.action(connected: camera.phase == .connected, busy: camera.isBusyForLinks) == .open else {
+            debugLog("deep link: the camera is busy, left alone")
+            camera.showToast("\(preset.title) is in Tools ▸ Presets")
+            return
+        }
+        // Whatever covers the remote has to go first.
+        let covered = showGallery || showLog || showReport || showAllSettings || showAstro || pocketMode || unlockPrompt != nil
+        showGallery = false; showLog = false; showReport = false; showAllSettings = false; showAstro = false
+        pocketMode = false; unlockPrompt = nil
+        showMore = false; toolsOpen = false; settingSheet = nil
+        confirmDisconnect = false; confirmPowerOff = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.6 : 0)) {
+            guard camera.phase == .connected else { return }
+            pro("Presets") {
+                debugLog("deep link: opens Presets at \(preset.rawValue)")
+                open(.presets)
+                camera.presetToShow = preset
+            }()
+        }
     }
 
     /// Closes the presets, then runs `next`: on a phone the presets sheet has to go before another

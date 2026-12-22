@@ -526,12 +526,36 @@ struct ConnectView: View {
 
     // MARK: - Footer
 
+    /// A link asked for a preset, which needs the camera: it opens once there is one.
+    private func linkedPresetNote(_ preset: PresetRecipe) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: preset.icon).foregroundStyle(Theme.accent).accessibilityHidden(true)
+            Text("\(preset.title) opens once the camera is connected.")
+                .font(.footnote)
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { withAnimation(.snappy) { camera.linkedPreset = nil } } label: {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.secondary)
+                    .frame(width: Theme.target, height: Theme.target)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Don't open \(preset.title)")
+        }
+        .padding(.leading, 14)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+    }
+
     /// Problems and the Wi-Fi state stay in view; first run gets the Add button here too.
     private func footer(workspace: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let error = camera.lastError, !showAdd {
                 ConnectErrorBanner(text: error, report: { showReport = true }) { camera.lastError = nil }
             }
+            if let preset = camera.linkedPreset { linkedPresetNote(preset) }
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 WifiStatusRow(address: NetworkInfo.wifiAddress(), host: camera.expectedHost)
             }

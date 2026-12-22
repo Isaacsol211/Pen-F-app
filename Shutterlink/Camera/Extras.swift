@@ -67,6 +67,27 @@ extension CameraModel {
         }
     }
 
+    // MARK: - Links
+
+    /// A `shutterlink://` link was opened. Any web page can do that, so it only ever shows a screen.
+    /// Unknown links are ignored; one for a preset waits in `linkedPreset` until RemoteView can open it.
+    func open(_ url: URL) {
+        // Astro is a tool of its own, not a preset with a page.
+        let presets = PresetRecipe.allCases.filter { $0 != .astro }.map(\.rawValue)
+        guard case .preset(let name)? = DeepLink(url, presets: presets) else {
+            debugLog("deep link: ignored")
+            return
+        }
+        linkedPreset = PresetRecipe(rawValue: name)
+        debugLog("deep link: preset \(name), camera \(phase)")
+    }
+
+    /// Something a link mustn't interrupt: an exposure, a series, a movie.
+    var isBusyForLinks: Bool {
+        isShooting || isRecordingMovie || exposureStartedAt != nil || interval.running || bracket.running
+            || motion.armed
+    }
+
     // MARK: - Timed bulb
 
     /// Ends the open-ended exposure that just started after `seconds`, showing a countdown meanwhile.

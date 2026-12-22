@@ -133,6 +133,11 @@ final class CameraModel {
     var isRecordingMovie = false
     var movieStartedAt: Date?
     var interval = IntervalState()
+    /// The preset a `shutterlink://` link asked for, until it can open. Only in memory: closing the app
+    /// forgets it.
+    var linkedPreset: PresetRecipe?
+    /// The preset Presets should open at, just now.
+    var presetToShow: PresetRecipe?
     /// Short confirmation shown as a floating glass capsule ("Clock synced", …).
     var toast: String?
     @ObservationIgnored var intervalTask: Task<Void, Never>?

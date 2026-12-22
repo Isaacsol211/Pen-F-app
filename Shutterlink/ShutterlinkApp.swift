@@ -51,6 +51,7 @@ struct RootView: View {
         // Connecting needs the free trial or the unlock (CameraModel.mayConnect).
         .dScreen(isPresented: Bindable(camera).showUnlock) { UnlockView() }
         .onChange(of: scenePhase) { camera.scenePhaseChanged($1) }
+        .onOpenURL { camera.open($0) }
         #if targetEnvironment(macCatalyst)
         // The Mac window is resizable, but never smaller than the workspace layouts need (a short side of
         // `Workspace.workspaceSide`), so the Mac always gets the iPad layouts and never the phone ones.

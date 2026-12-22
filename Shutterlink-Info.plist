@@ -9,6 +9,20 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- shutterlink://preset/fireworks opens Presets at Fireworks (DeepLink.swift). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.apexcommerce.shutterlink</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>shutterlink</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Launch screen: the Shutterlink aperture mark (as the app icon) on the app's near-black background. -->
 	<key>UILaunchScreen</key>
 	<dict>
