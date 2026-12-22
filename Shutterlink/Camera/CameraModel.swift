@@ -276,6 +276,11 @@ final class CameraModel {
     @ObservationIgnored private var frameTimes: [CFTimeInterval] = []
     @ObservationIgnored private var thumbnailCache: [String: UIImage] = [:]
     @ObservationIgnored private var resumeLiveViewWhenActive = false
+    /// A press of the Fire Shutter control is being dealt with (FireShutter.swift).
+    @ObservationIgnored var firingFromControl = false
+    /// The control made this connection: off the screen it goes without live view, which starts when the
+    /// app is opened.
+    @ObservationIgnored var liveViewWaitsForScreen = false
     /// Live-view size to go back to when the focus loupe closes.
     @ObservationIgnored var liveViewBeforeLoupe: String?
 
@@ -477,6 +482,7 @@ final class CameraModel {
             phase = .connected
             linkMonitor = LinkMonitor(camera: self)
             UserDefaults.standard.set(true, forKey: "hasConnected")
+            FireShutterTip.countConnection()
             await rememberConnectedCamera()
             restorePresetUndo()
             KeepAwake.set(true)
@@ -524,7 +530,7 @@ final class CameraModel {
         teardown()
     }
 
-    private func teardown() {
+    func teardown() {
         KeepAwake.set(false)
         linkMonitor?.stop()
         linkMonitor = nil
@@ -628,6 +634,11 @@ final class CameraModel {
 
     func startLiveView() async {
         guard let driver, mode == .rec, !liveViewRunning else { return }
+        if liveViewWaitsForScreen, UIApplication.shared.applicationState == .background {
+            resumeLiveViewWhenActive = true
+            return
+        }
+        liveViewWaitsForScreen = false
         liveViewRunning = true
         liveViewStartedAt = Date()
         lastFrameAt = nil

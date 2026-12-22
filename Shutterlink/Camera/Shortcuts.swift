@@ -23,5 +23,14 @@ struct ShutterlinkShortcuts: AppShortcutsProvider {
                     ],
                     shortTitle: "Connect to Camera",
                     systemImageName: "camera.aperture")
+        #if !targetEnvironment(macCatalyst)
+        AppShortcut(intent: FireShutterIntent(),
+                    phrases: [
+                        "Take a photo with \(.applicationName)",
+                        "Fire \(.applicationName)",
+                    ],
+                    shortTitle: "Fire Shutter",
+                    systemImageName: "camera.shutter.button")
+        #endif
     }
 }

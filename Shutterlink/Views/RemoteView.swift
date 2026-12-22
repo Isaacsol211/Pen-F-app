@@ -8,6 +8,8 @@ struct RemoteView: View {
     @State private var showReport = false
     @State private var showAllSettings = false
     @State private var showAstro = false
+    /// How to add the Fire Shutter control.
+    @State private var showFireShutter = false
     /// The unlock screen, with the locked tool that opened it.
     @State private var unlockPrompt: UnlockPrompt?
     /// The tool panel that is open: a sheet on a phone, a panel in the workspace inspector.
@@ -104,6 +106,7 @@ struct RemoteView: View {
         .dPanel(isPresented: $showMore, title: camera.cameraName ?? "Camera") {
             moreSheet
         }
+        .dPanel(isPresented: $showFireShutter, title: "Shoot from the Lock Screen") { FireShutterSteps() }
         .modifier(NightVision(enabled: nightMode))
         .overlay {
             ZStack {
@@ -580,7 +583,7 @@ struct RemoteView: View {
         let covered = showGallery || showLog || showReport || showAllSettings || showAstro || pocketMode || unlockPrompt != nil
         showGallery = false; showLog = false; showReport = false; showAllSettings = false; showAstro = false
         pocketMode = false; unlockPrompt = nil
-        showMore = false; toolsOpen = false; settingSheet = nil
+        showMore = false; toolsOpen = false; settingSheet = nil; showFireShutter = false
         confirmDisconnect = false; confirmPowerOff = false
         DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.6 : 0)) {
             guard camera.phase == .connected else { return }
@@ -694,6 +697,7 @@ struct RemoteView: View {
         MoreSheet(
             openUnlock: { showMore = false; unlockPrompt = UnlockPrompt(feature: nil) },
             openHighRes: { showMore = false; open(.highRes) },
+            fireShutter: { showMore = false; showFireShutter = true },
             allSettings: { showMore = false; showAllSettings = true },
             log: { showMore = false; showLog = true },
             report: { showMore = false; showReport = true },
@@ -1227,6 +1231,7 @@ struct ErrorBanner: View {
                     camera.dismissCameraNote()
                 }
             }
+            if !camera.link.isDown, camera.lastError == nil, camera.cameraNote == nil { FireShutterTipCard() }
             // A one-tap setup that's on stays in view, with its way back.
             if let on = camera.presetUndo, !camera.presetRunning {
                 Button {
@@ -1524,6 +1529,7 @@ private struct MoreSheet: View {
     @Environment(CameraModel.self) private var camera
     let openUnlock: () -> Void
     let openHighRes: () -> Void
+    let fireShutter: () -> Void
     let allSettings: () -> Void
     let log: () -> Void
     let report: () -> Void
@@ -1568,6 +1574,9 @@ private struct MoreSheet: View {
                 Spacer().frame(height: 14)
                 if camera.capabilities.highResShot {
                     Button(action: openHighRes) { row("High Res Shot helper", chevron: true) }
+                }
+                if FireShutterTip.isAvailable {
+                    Button(action: fireShutter) { row(UIDevice.current.userInterfaceIdiom == .pad ? "Shoot from Control Center" : "Shoot from the Lock Screen", chevron: true) }
                 }
                 if camera.capabilities.clockSync {
                     Button {

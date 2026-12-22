@@ -67,6 +67,7 @@ struct RootView: View {
             // `-selfTest <brand|auto> <127.0.0.1:port>` runs a driver through everything against a mock.
             DriverSelfTest.runIfRequested(camera)
             LinkSelfTest.runIfRequested(camera)
+            FireShutterSelfTest.runIfRequested(camera)
         }
         #endif
     }
