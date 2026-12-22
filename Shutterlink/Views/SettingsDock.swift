@@ -94,7 +94,8 @@ struct OptionPanel: View {
                     } else {
                         DialReadout(label: label + (auto ? " · Auto" : ""),
                                     value: ExposureStrip.text(spec.name, camera: camera)
-                                        .replacingOccurrences(of: "ISO ", with: ""), locked: true)
+                                        .replacingOccurrences(of: "ISO ", with: ""), locked: true,
+                                    spoken: PropertyFormat.spokenSetting(spec.name, ExposureStrip.text(spec.name, camera: camera)))
                             .padding(.top, 10)
                     }
                     lockedExplanation
@@ -223,6 +224,7 @@ struct OptionGrid: View {
                         .contentShape(shape)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(PropertyFormat.spoken(property.name, option))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -270,6 +272,7 @@ struct ShutterOptions: View {
                                 .contentShape(.capsule.inset(by: -5))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(choice == "timed" ? "Timed shutter speeds" : PropertyFormat.spoken("shutspeedvalue", choice))
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }

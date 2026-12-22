@@ -140,10 +140,14 @@ struct AstroView: View {
                 Text("Lens focal length").font(.system(size: 12)).foregroundStyle(Theme.secondary)
                 Spacer()
                 if let lens = camera.liveInfo.focalLength {
-                    Text(Int(focalLength) == lens ? "From your lens (\(lens) mm)" : "Your lens reports \(lens) mm")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Int(focalLength) == lens ? Theme.green : Theme.secondary)
-                        .onTapGesture { withAnimation(.snappy) { focalLength = Double(lens) } }
+                    Button { withAnimation(.snappy) { focalLength = Double(lens) } } label: {
+                        Text(Int(focalLength) == lens ? "From your lens (\(lens) mm)" : "Your lens reports \(lens) mm")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Int(focalLength) == lens ? Theme.green : Theme.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(Int(focalLength) == lens)
+                    .accessibilityHint(Int(focalLength) == lens ? "" : "Uses your lens's focal length")
                 }
             }
             GeometryReader { geo in

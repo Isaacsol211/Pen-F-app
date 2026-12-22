@@ -242,17 +242,39 @@ struct FeedbackObserver: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: Contact(phase: camera.phase, lost: camera.link.isDown)) { old, new in
-                if new.phase == .connected, old.phase != .connected { Feedback.play(.connected) }
-                // Ended by an error; a lost link has already played.
-                else if old.phase == .connected, new.phase != .connected, !old.lost, camera.lastError != nil { Feedback.play(.lostContact) }
-                else if new.lost, !old.lost { Feedback.play(.lostContact) }
+                if new.phase == .connected, old.phase != .connected {
+                    Feedback.play(.connected)
+                    Self.announce("Connected to \(camera.cameraName ?? camera.brand.shortTitle)")
+                }
+                // Ended by an error, which is announced below; a lost link has already played.
+                else if old.phase == .connected, new.phase != .connected {
+                    if !old.lost, camera.lastError != nil { Feedback.play(.lostContact) }
+                }
+                else if new.lost, !old.lost {
+                    Feedback.play(.lostContact)
+                    Self.announce("Lost contact with the camera", important: true)
+                }
+                else if old.lost, !new.lost { Self.announce("The camera answers again") }
             }
             .onChange(of: camera.lastError) { _, error in
-                guard error != nil, camera.phase == .connected else { return }
+                guard let error else { return }
+                // VoiceOver hears every error, also while connecting, where the banner is easy to miss.
+                Self.announce(error, important: true)
+                guard camera.phase == .connected else { return }
                 Feedback.play(.refused)
             }
             .onChange(of: camera.liveInfo.afState == 1) { _, locked in
-                if locked { Feedback.play(.focusLock) }
+                if locked {
+                    Feedback.play(.focusLock)
+                    Self.announce("Focus locked")
+                }
+            }
+            .onChange(of: camera.shotCounter) { _, _ in
+                guard !camera.interval.running, !camera.bracket.running else { return }
+                Self.announce("Photo taken")
+            }
+            .onChange(of: camera.toast) { _, text in
+                if let text { Self.announce(text) }
             }
             .onChange(of: exposureOpen, initial: true) { _, open in Feedback.exposureOpen = open }
             .onChange(of: camera.exposureStartedAt != nil) { _, open in
@@ -261,8 +283,12 @@ struct FeedbackObserver: ViewModifier {
                 guard !camera.interval.running, !camera.bracket.running else { return }
                 Feedback.exposureOpen = exposureOpen
                 Feedback.play(open ? .exposureStart : .exposureStop)
+                Self.announce(open ? "Exposure started" : "Exposure finished")
             }
-            .onChange(of: camera.isRecordingMovie) { _, on in Feedback.play(on ? .exposureStart : .exposureStop) }
+            .onChange(of: camera.isRecordingMovie) { _, on in
+                Feedback.play(on ? .exposureStart : .exposureStop)
+                Self.announce(on ? "Recording" : "Recording stopped")
+            }
             .onChange(of: camera.interval) { old, new in series(old.running, new.running, done: old.done, total: old.total) }
             .onChange(of: camera.bracket) { old, new in series(old.running, new.running, done: old.done, total: old.total) }
     }
@@ -272,7 +298,20 @@ struct FeedbackObserver: ViewModifier {
     private func series(_ was: Bool, _ now: Bool, done: Int, total: Int) {
         guard was != now else { return }
         Feedback.exposureOpen = exposureOpen
-        if now { Feedback.play(.exposureStart) }
-        else { Feedback.play(total > 0 && done >= total ? .seriesComplete : .exposureStop) }
+        if now {
+            Feedback.play(.exposureStart)
+            Self.announce("Series started")
+        } else {
+            let complete = total > 0 && done >= total
+            Feedback.play(complete ? .seriesComplete : .exposureStop)
+            Self.announce(complete ? "Series complete, \(done) shots" : "Series stopped after \(done) shots")
+        }
+    }
+
+    /// Says something to VoiceOver users without moving their focus. Nothing happens when it's off.
+    static func announce(_ text: String, important: Bool = false) {
+        var message = AttributedString(text)
+        message.accessibilitySpeechAnnouncementPriority = important ? .high : .default
+        AccessibilityNotification.Announcement(message).post()
     }
 }
