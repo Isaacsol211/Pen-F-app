@@ -160,10 +160,52 @@ def load_frames():
 
 # ---- shared by all the mocks ------------------------------------------------------------------
 
+class Drop:
+    """--drop-after / --drop-for: the camera's Wi-Fi goes away once, then comes back. Requests go
+    unanswered (and are not carried out) and no live-view frames are sent meanwhile. The clock starts
+    when live view first does, so the drop falls at the same point of every session."""
+    after = length = 0.0
+    began = None   # time.time() when live view first started
+
+    @classmethod
+    def live_view_started(cls):
+        if cls.length and cls.began is None:
+            cls.began = time.time()
+            threading.Thread(target=cls.announce, daemon=True).start()
+
+    @classmethod
+    def announce(cls):
+        time.sleep(cls.after)
+        print(f"  ~ {time.strftime('%H:%M:%S')} link DROPPED for {cls.length:g} s")
+        time.sleep(cls.length)
+        print(f"  ~ {time.strftime('%H:%M:%S')} link BACK")
+
+    @classmethod
+    def remaining(cls):
+        """Seconds until the link is back; 0 while it's up."""
+        if cls.began is None:
+            return 0.0
+        since = time.time() - cls.began - cls.after
+        return cls.length - since if 0 <= since < cls.length else 0.0
+
+
 class QuietHandler(BaseHTTPRequestHandler):
     """Keep-alive HTTP/1.1 like the cameras, without the default per-request log line."""
     protocol_version = "HTTP/1.1"
     content_type = "text/xml"
+
+    def lost(self):
+        """True when the link is down: holds the request unanswered until it's back, then hangs up."""
+        wait = Drop.remaining()
+        if not wait:
+            return False
+        print(f"  ~ lost: {self.command} {self.path}")
+        time.sleep(wait)
+        self.close_connection = True
+        return True
+
+    def parse_request(self):
+        return super().parse_request() and not self.lost()
 
     def log_message(self, fmt, *args):
         pass
@@ -186,6 +228,17 @@ def arguments(doc, port, real_port):
     ap.add_argument("--bind", default="127.0.0.1", help="address to listen on (default 127.0.0.1)")
     ap.add_argument("--port", type=int, default=port, help=f"port (default {port}; the real camera uses {real_port})")
     return ap
+
+
+def drop_arguments(ap):
+    ap.add_argument("--drop-after", type=float, default=0, metavar="SECONDS",
+                    help="lose the link this long after live view first starts (with --drop-for)")
+    ap.add_argument("--drop-for", type=float, default=0, metavar="SECONDS",
+                    help="how long the link stays lost: no HTTP answers, no live-view frames (default 0: never)")
+
+
+def set_drop(args):
+    Drop.after, Drop.length = args.drop_after, args.drop_for
 
 
 def serve(server, background=False):
@@ -215,6 +268,11 @@ def shutter_fraction(value):
     except ValueError:
         return (1, 60)
     return (10, int(round(denom * 10))) if denom != int(denom) else (1, int(denom))
+
+
+def shutter_seconds(value):
+    num, den = shutter_fraction(value)
+    return num / den
 
 
 class MockCamera:
@@ -315,7 +373,7 @@ def live_view_loop(cam):
             jpeg = cam.frames[cam.frame_index % len(cam.frames)]
             cam.frame_index += 1
             ext = cam.extension(len(jpeg)) if target else b""
-        if target:
+        if target and not Drop.remaining():
             pieces = [jpeg[i:i + chunk] for i in range(0, len(jpeg), chunk)]
             for i, piece in enumerate(pieces):
                 first, last = i == 0, i == len(pieces) - 1
@@ -336,6 +394,7 @@ def live_view_loop(cam):
 
 class Handler(QuietHandler):
     busy = 0
+    expose = False
     cam: MockCamera = None
     model = "PEN-F"
 
@@ -403,6 +462,7 @@ class Handler(QuietHandler):
             if self.cam.mode != "rec":
                 return self.refuse("live view needs rec mode")
             self.cam.lv_target = (self.client_address[0], int(q.get("port", "0")))
+            Drop.live_view_started()
             print(f"  live view -> udp://{self.cam.lv_target[0]}:{self.cam.lv_target[1]}")
             return self.reply(200)
         if com == "stopliveview":
@@ -444,7 +504,10 @@ class Handler(QuietHandler):
                 cam.open_since = time.time()
                 print(f"  * {cam.values['shutspeedvalue']} exposure started")
                 return self.xml("<response><take>ok</take></response>")
-            time.sleep(0.35)  # pretend to focus and expose
+            seconds = shutter_seconds(cam.values['shutspeedvalue']) if Handler.expose else 0
+            if seconds >= 1:
+                print(f"  * exposing for {seconds:g} s")
+            time.sleep(max(0.35, seconds))  # pretend to focus and expose
             cam.busy_until = time.time() + Handler.busy  # still writing the file, like a real body with RAW
             name = cam.add_image(cam.frames[cam.frame_index % len(cam.frames)])
             print(f"  * click -> {name}")
@@ -576,14 +639,20 @@ def main():
     ap.add_argument("--busy", type=float, default=0,
                     help="seconds after each shot during which settings are refused with 520, like a real body "
                          "that is still writing the file (default 0)")
+    ap.add_argument("--expose", action="store_true",
+                    help="timed shots take their shutter time, with no frames or other replies meanwhile, like a real "
+                         "body (default: every shot takes 0.35 s)")
     ap.add_argument("--file-mb", type=int, default=0,
                     help="serve every photo and RAW downloaded off the card padded to this many MB (default: as is)")
     ap.add_argument("--rate", type=float, default=0,
                     help="send files no faster than this many MB/s, like a camera's Wi-Fi (default: no limit)")
+    drop_arguments(ap)
     args = ap.parse_args()
+    set_drop(args)
     global FILE_MB, RATE_MBPS
     FILE_MB, RATE_MBPS = args.file_mb, args.rate
     cam = MockCamera(load_frames())
+    Handler.expose = args.expose
     Handler.cam, Handler.model, Handler.busy = cam, args.model, args.busy
     threading.Thread(target=live_view_loop, args=(cam,), daemon=True).start()
     server = ThreadingHTTPServer((args.bind, args.port), Handler)

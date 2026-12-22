@@ -47,7 +47,8 @@ from urllib.parse import parse_qsl, urlsplit
 from xml.sax.saxutils import escape
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mock_penf import QuietHandler, arguments, load_frames, serve  # noqa: E402  (same frames as the PEN-F mock)
+from mock_penf import (Drop, QuietHandler, arguments, drop_arguments, load_frames, serve,  # noqa: E402
+                       set_drop)  # (same frames and drops as the PEN-F mock)
 
 FPS = 30
 UPNP_PORT = 60606
@@ -295,7 +296,7 @@ def stream_loop(cam):
                 stopped_for_silence = False
             jpeg = cam.frames[cam.frame_index % len(cam.frames)]
             cam.frame_index += 1
-        if target:
+        if target and not Drop.remaining():
             extra = struct.pack(">IIHH", cam.frame_index, int(time.time()), 640, 480)
             header = bytearray(32)
             header[0:2] = b"\x01\x00"
@@ -581,6 +582,7 @@ class CamHandler(QuietHandler):
             return self.result("err_param")
         cam.stream_target = (self.client_address[0], port)
         cam.last_poll = time.time()
+        Drop.live_view_started()
         print(f"  streaming {cam.stream_size} to {cam.stream_target}")
         self.result()
 
@@ -742,7 +744,9 @@ def main():
                     help="no memory card: getstate says sd_memory unset and capture answers err_critical")
     ap.add_argument("--no-remote", action="store_true",
                     help="firmware without the Wi-Fi remote (S9 before 1.1): pairing answers err_non_support")
+    drop_arguments(ap)
     args = ap.parse_args()
+    set_drop(args)
     global ENCRYPTED, MODEL, STICKY_DRIVE, NO_CARD, NO_REMOTE
     ENCRYPTED = args.encrypted
     MODEL = args.model
