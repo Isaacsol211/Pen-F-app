@@ -96,6 +96,7 @@ extension CameraModel {
             "Connection: \(phase), protocol \(commands.version ?? "–"), connect mode \(connectMode ?? "–"), live view \(liveViewQuality)",
             "Wi-Fi: \(wifi)",
         ]
+        if case .reconnecting(let since) = link { lines.append("Lost contact: last heard \(since.formatted(.iso8601))") }
         if let lastError { lines.append("Last error: \(lastError)") }
         lines += ["", "Camera log, oldest first:"]
         // A scanned QR code can hold the camera's Wi-Fi password: keep only the layout the log gives

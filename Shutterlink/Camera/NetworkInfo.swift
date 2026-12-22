@@ -50,6 +50,14 @@ enum NetworkInfo {
         return wifi.hasPrefix(subnet + ".") ? nil : subnet
     }
 
+    /// Whether this device has left the network of the camera at `host`: off Wi-Fi, or on another subnet.
+    /// Loopback (the mocks) is never judged.
+    static func isOff(networkOf host: String) -> Bool {
+        if host.hasPrefix("127.") || host.hasPrefix("localhost") { return false }
+        guard let wifi = wifiAddress() else { return true }
+        return otherNetwork(wifi, host: host) != nil
+    }
+
     /// IPv4 address of this iPhone's Wi-Fi interface (en0), or nil when it isn't on Wi-Fi.
     /// The PEN-F hands out 192.168.0.x addresses when it is the access point.
     static func wifiAddress() -> String? {

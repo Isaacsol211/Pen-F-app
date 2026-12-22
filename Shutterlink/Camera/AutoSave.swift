@@ -20,7 +20,7 @@ extension CameraModel {
             await previous?.value
             guard let self, !Task.isCancelled, await self.photosAccessForAutoSave() else { return }
             do {
-                let data = try await fetch()
+                let data = try await self.transferring { try await fetch() }
                 guard Self.isPhotoFile(data) else {
                     debugLog("auto-save \(name): not a JPEG or HEIF (\(data.count) bytes), skipped")
                     return

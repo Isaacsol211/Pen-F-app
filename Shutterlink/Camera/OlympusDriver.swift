@@ -67,6 +67,14 @@ final class OlympusDriver: CameraDriver {
         }
     }
 
+    /// get_connectmode answers in every mode. A router at the same address wouldn't say <connectmode>.
+    func probe() async -> Bool {
+        let reply = camera.link == .up
+            ? try? await client.get("get_connectmode", timeout: 3, log: false)
+            : try? await client.getUrgent("get_connectmode", timeout: 3, log: false)
+        return reply.map { String(decoding: $0, as: UTF8.self).contains("connectmode") } ?? false
+    }
+
     func powerOff() async {
         _ = try? await client.get("switch_cammode", [("mode", "play")])
         _ = try? await client.get("exec_pwoff")

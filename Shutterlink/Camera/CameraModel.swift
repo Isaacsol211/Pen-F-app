@@ -86,6 +86,11 @@ final class CameraModel {
     // MARK: Connection
 
     var phase: ConnectionPhase = .disconnected
+    /// Whether the connected camera can still be reached (LinkMonitor.swift); `.up` while disconnected.
+    var link: LinkState = .up
+    @ObservationIgnored var linkMonitor: LinkMonitor?
+    /// Card files and new photos on their way from the camera, which can keep it from answering.
+    @ObservationIgnored var transfers = 0
     var status: String?
     var lastError: String?
     /// Set when connecting was turned away because the free trial hasn't started or has ended: the
@@ -334,6 +339,11 @@ final class CameraModel {
             Task { @MainActor in self?.appendLog(entry) }
         }
         client.meter = transferMeter
+        client.onContact = { [weak self] answered, sentAt in
+            Task { @MainActor in
+                if answered { self?.linkMonitor?.heard() } else { self?.linkMonitor?.missed(sentAt: sentAt) }
+            }
+        }
         return client
     }
 
@@ -460,6 +470,7 @@ final class CameraModel {
 
             try startReceiver(format: driver.liveViewFormat)
             phase = .connected
+            linkMonitor = LinkMonitor(camera: self)
             UserDefaults.standard.set(true, forKey: "hasConnected")
             await rememberConnectedCamera()
             restorePresetUndo()
@@ -510,6 +521,9 @@ final class CameraModel {
 
     private func teardown() {
         KeepAwake.set(false)
+        linkMonitor?.stop()
+        linkMonitor = nil
+        link = .up
         driver?.teardown()
         driver = nil
         activeHost = nil
@@ -643,6 +657,7 @@ final class CameraModel {
     }
 
     private func handleFrame(_ image: UIImage?, _ info: LiveInfo?) {
+        linkMonitor?.heard()
         guard liveViewRunning else { return }
         if let image {
             let now = CACurrentMediaTime()
@@ -797,12 +812,12 @@ final class CameraModel {
 
     func preview(for image: CameraImage) async throws -> UIImage {
         guard let driver else { throw CameraError("Not connected.") }
-        return try await driver.preview(for: image)
+        return try await transferring { try await driver.preview(for: image) }
     }
 
     func downloadOriginal(_ image: CameraImage) async throws -> Data {
         guard let driver else { throw CameraError("Not connected.") }
-        return try await driver.downloadOriginal(image)
+        return try await transferring { try await driver.downloadOriginal(image) }
     }
 
     /// The original streamed into a temporary file of its own instead of held in memory (a 60 MB RAW
@@ -821,10 +836,12 @@ final class CameraModel {
         let file = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
         let counted = transferMeter.bytes
         do {
-            if item.quick {
-                try await driver.downloadQuickCopy(item.image, to: file)
-            } else {
-                try await driver.downloadOriginal(item.image, to: file)
+            try await transferring {
+                if item.quick {
+                    try await driver.downloadQuickCopy(item.image, to: file)
+                } else {
+                    try await driver.downloadOriginal(item.image, to: file)
+                }
             }
         } catch {
             try? fm.removeItem(at: file)
@@ -846,6 +863,13 @@ final class CameraModel {
         await transfer(images.map { SaveItem(image: $0, quick: false) }, willStart: willStart) { file, item in
             try await store(file, item.image)
         }
+    }
+
+    /// Runs a download, counted in `transfers`.
+    func transferring<T>(_ download: () async throws -> T) async rethrows -> T {
+        transfers += 1
+        defer { transfers -= 1 }
+        return try await download()
     }
 
     /// `transfer` for originals and quick copies alike. While it runs, `liveTransferRate` follows the

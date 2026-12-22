@@ -25,6 +25,9 @@ struct LogView: View {
                     NavigationLink("Settings (desclist)") {
                         RawTextView(title: "desclist", text: camera.rawDescList)
                     }
+                    #if DEBUG
+                    NavigationLink("Reconnect tests") { LinkTestView() }
+                    #endif
                 } header: { CapsLabel("Camera").padding(.top, 8) }
                 Section {
                     if camera.log.isEmpty {

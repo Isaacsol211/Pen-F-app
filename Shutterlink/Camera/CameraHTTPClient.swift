@@ -175,6 +175,8 @@ final class CameraHTTPClient: @unchecked Sendable {
     var onLog: (@Sendable (LogEntry) -> Void)?
     /// Counts the bytes of card files as they download (the camera's live speed).
     var meter: TransferMeter?
+    /// A request was answered, or got no answer at all (with when it was sent): signs of life for `LinkMonitor`.
+    var onContact: (@Sendable (_ answered: Bool, _ sentAt: Date) -> Void)?
 
     private let session: URLSession
     /// Separate connection that skips the queue, for stopping a running exposure.
@@ -206,8 +208,8 @@ final class CameraHTTPClient: @unchecked Sendable {
     }
 
     /// Bypasses the one-at-a-time queue (used for stoptake while a starttake may still be open).
-    func getUrgent(_ cgi: String, _ params: [(String, String)] = []) async throws -> Data {
-        try await perform(using: urgentSession, method: "GET", path: Self.path(cgi, params), body: nil, timeout: 10, log: true)
+    func getUrgent(_ cgi: String, _ params: [(String, String)] = [], timeout: TimeInterval = 10, log: Bool = true) async throws -> Data {
+        try await perform(using: urgentSession, method: "GET", path: Self.path(cgi, params), body: nil, timeout: timeout, log: log)
     }
 
     /// `background` marks a request that can wait while card files are downloading (thumbnails).
@@ -270,8 +272,8 @@ final class CameraHTTPClient: @unchecked Sendable {
 
     /// Like `request`, decoding a JSON object reply ([:] for an empty body).
     func requestJSON(_ method: String, _ path: String, json: Any? = nil, timeout: TimeInterval = 10,
-                     log: Bool = true) async throws -> [String: Any] {
-        let data = try await request(method, path, json: json, timeout: timeout, log: log)
+                     log: Bool = true, urgent: Bool = false) async throws -> [String: Any] {
+        let data = try await request(method, path, json: json, timeout: timeout, log: log, urgent: urgent)
         if data.isEmpty { return [:] }
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw CameraError("The camera's reply to \(path) wasn't JSON.")
@@ -376,6 +378,7 @@ final class CameraHTTPClient: @unchecked Sendable {
         do {
             (data, response) = try await session.data(for: request, delegate: NoRedirects.shared)
         } catch {
+            if let lost = error as? URLError, lost.code != .cancelled { onContact?(false, started) }
             debugLog("\(method) \(url.absoluteString) FAILED after \(Self.ms(since: started)) ms: \(error)")
             if log {
                 onLog?(LogEntry(date: started, method: method, path: path, status: nil,
@@ -397,6 +400,7 @@ final class CameraHTTPClient: @unchecked Sendable {
         guard allowedStatus.contains(status) else {
             throw CameraHTTPError(status: status, path: path, body: String(decoding: data.prefix(600), as: UTF8.self))
         }
+        onContact?(true, started)
         return data
     }
 

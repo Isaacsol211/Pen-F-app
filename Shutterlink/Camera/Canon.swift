@@ -125,22 +125,33 @@ final class CanonDriver: CameraDriver {
         guard has("event/polling") else { return }
         eventTask?.cancel()
         eventTask = Task { [weak self] in
-            var failures = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, !Task.isCancelled, self.camera.phase == .connected, !self.camera.isShooting else { continue }
-                do {
-                    let changes = try await self.client.requestJSON("GET", self.path("event/polling") + "?continue=off",
-                                                                     timeout: 5, log: false)
-                    failures = 0
-                    await self.apply(changes)
-                } catch {
-                    failures += 1
-                    if failures == 3 {
-                        self.camera.lastError = "Lost contact with the camera. Check that this \(Platform.device) is still on the camera's Wi-Fi."
-                    }
-                }
+                // No answer: LinkMonitor hears of it from the client and says when contact is lost.
+                if let changes = try? await self.pollEvents(timeout: 5) { await self.apply(changes) }
             }
+        }
+    }
+
+    private func pollEvents(timeout: TimeInterval) async throws -> [String: Any] {
+        try await client.requestJSON("GET", path("event/polling") + "?continue=off", timeout: timeout, log: false,
+                                     urgent: camera.link != .up)
+    }
+
+    /// An event poll (each change is reported once, so what it brings is applied too), or the API list on
+    /// a body without events. 503 is the camera saying it's busy.
+    func probe() async -> Bool {
+        do {
+            if has("event/polling") {
+                let changes = try await pollEvents(timeout: 3)
+                Task { await apply(changes) }
+            } else {
+                _ = try await client.requestJSON("GET", "/ccapi", timeout: 3, log: false, urgent: camera.link != .up)
+            }
+            return true
+        } catch {
+            return (error as? CameraHTTPError)?.status == 503
         }
     }
 

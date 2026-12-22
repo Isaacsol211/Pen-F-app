@@ -229,20 +229,27 @@ extension View {
 struct FeedbackObserver: ViewModifier {
     @Environment(CameraModel.self) private var camera
 
+    /// Connected, and the camera answering.
+    private struct Contact: Equatable {
+        let phase: ConnectionPhase
+        let lost: Bool
+    }
+
     private var exposureOpen: Bool {
         camera.exposureStartedAt != nil || (camera.isShooting && (camera.interval.running || camera.bracket.running))
     }
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: camera.phase) { old, new in
-                if new == .connected { Feedback.play(.connected) }
-                // A drop the driver reported already played from `lastError`.
-                else if old == .connected, let e = camera.lastError, !e.hasPrefix("Lost contact") { Feedback.play(.lostContact) }
+            .onChange(of: Contact(phase: camera.phase, lost: camera.link.isDown)) { old, new in
+                if new.phase == .connected, old.phase != .connected { Feedback.play(.connected) }
+                // Ended by an error; a lost link has already played.
+                else if old.phase == .connected, new.phase != .connected, !old.lost, camera.lastError != nil { Feedback.play(.lostContact) }
+                else if new.lost, !old.lost { Feedback.play(.lostContact) }
             }
             .onChange(of: camera.lastError) { _, error in
-                guard let error, camera.phase == .connected else { return }
-                Feedback.play(error.hasPrefix("Lost contact") ? .lostContact : .refused)
+                guard error != nil, camera.phase == .connected else { return }
+                Feedback.play(.refused)
             }
             .onChange(of: camera.liveInfo.afState == 1) { _, locked in
                 if locked { Feedback.play(.focusLock) }

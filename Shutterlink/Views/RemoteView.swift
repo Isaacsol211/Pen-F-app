@@ -1162,6 +1162,11 @@ struct ErrorBanner: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            // Stays for as long as the camera is out of reach, whatever else fails meanwhile.
+            if camera.link.isDown {
+                banner("Lost contact with the camera. Check that this \(Platform.device) is still on the camera's Wi-Fi.",
+                       icon: "wifi.exclamationmark", color: Theme.accent, tint: Theme.red.opacity(0.3))
+            }
             if let error = camera.lastError {
                 banner(error, icon: "exclamationmark.triangle.fill", color: Theme.accent, tint: Theme.red.opacity(0.3)) {
                     camera.lastError = nil
@@ -1190,18 +1195,21 @@ struct ErrorBanner: View {
             }
         }
         .animation(.snappy, value: camera.presetUndo)
+        .animation(.snappy, value: camera.link.isDown)
     }
 
     private func banner(_ text: String, icon: String, color: Color, tint: Color,
-                        dismiss: @escaping () -> Void) -> some View {
+                        dismiss: (() -> Void)? = nil) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon).foregroundStyle(color)
             Text(text).font(.footnote).lineLimit(expanded ? nil : 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
                 .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
-            Button { withAnimation { dismiss() } } label: { Image(systemName: "xmark") }
-                .accessibilityLabel("Dismiss")
+            if let dismiss {
+                Button { withAnimation { dismiss() } } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("Dismiss")
+            }
         }
         .padding(12)
         .surface(.regular.tint(tint), in: .rect(cornerRadius: 18, style: .continuous))

@@ -65,6 +65,7 @@ struct RootView: View {
             if ProcessInfo.processInfo.arguments.contains("-connectFromShortcut") { camera.connectFromShortcut() }
             // `-selfTest <brand|auto> <127.0.0.1:port>` runs a driver through everything against a mock.
             DriverSelfTest.runIfRequested(camera)
+            LinkSelfTest.runIfRequested(camera)
         }
         #endif
     }
