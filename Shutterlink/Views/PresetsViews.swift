@@ -76,6 +76,15 @@ struct PresetsPanel: View {
             }
         }
         .animation(.smooth, value: camera.presetUndo)
+        // From a link (RemoteView.openLinkedPreset). On a phone this screen has to finish sliding in first:
+        // a cover asked for meanwhile never comes up.
+        .task(id: camera.presetToShow) {
+            guard let recipe = camera.presetToShow else { return }
+            try? await Task.sleep(for: .seconds(0.7))
+            guard !Task.isCancelled else { return }
+            expanded = recipe.id
+            camera.presetToShow = nil
+        }
         .dScreen(item: Binding(get: { expanded.map(PresetID.init) }, set: { expanded = $0?.id })) { item in
             detail(item.id)
         }

@@ -118,6 +118,8 @@ final class NikonDriver: CameraDriver {
         await ptp.setLogger { line in
             debugLog(line)
             Task { @MainActor in
+                // Logged once the camera has answered.
+                model.linkMonitor?.heard()
                 model.appendLog(LogEntry(date: Date(), method: "PTP", path: line, status: 200, millis: 0, summary: ""))
             }
         }
@@ -158,26 +160,27 @@ final class NikonDriver: CameraDriver {
         Task { await ptp.close() }
     }
 
-    /// Battery every few seconds; also keeps the session alive (Nikon drops one idle for ~30 s)
-    /// and notices when the camera has gone.
+    /// Battery every few seconds; also keeps the session alive (Nikon drops one idle for ~30 s).
     private func startStatus() {
         statusTask?.cancel()
         statusTask = Task { [weak self] in
-            var failures = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 if let level = await self.desc(PTPProp.batteryLevel)?.current {
-                    failures = 0
                     if self.camera.liveInfo.battery != Int(level) { self.camera.liveInfo.battery = Int(level) }
-                } else if self.hasProperty(PTPProp.batteryLevel) {
-                    failures += 1
-                    if failures == 3 {
-                        self.camera.lastError = "Lost contact with the camera. Check that this \(Platform.device) is still on the camera's Wi-Fi."
-                    }
                 }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+    }
+
+    /// The battery level, or the device info on a body without it. PTP/IP has one connection, so this
+    /// always queues; it gets 5 s, as an answer after the timeout would be taken for the next request's.
+    func probe() async -> Bool {
+        let answer = hasProperty(PTPProp.batteryLevel)
+            ? try? await ptp.transaction(PTPOp.getDevicePropDesc, [UInt32(PTPProp.batteryLevel)], timeout: 5)
+            : try? await ptp.transaction(PTPOp.getDeviceInfo, timeout: 5)
+        return answer != nil
     }
 
     // MARK: - Helpers

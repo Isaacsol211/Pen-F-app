@@ -5,6 +5,25 @@ import SwiftUI
 
 // MARK: - Status
 
+/// Green when live view is running, amber when not. Without colour, live is a filled dot and
+/// not-live an open ring, so the two differ in shape too.
+struct LiveDot: View {
+    let live: Bool
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
+
+    var body: some View {
+        Group {
+            if withoutColor && !live {
+                Circle().strokeBorder(Theme.accent, lineWidth: 1.5)
+            } else {
+                Circle().fill(live ? Theme.green : Theme.accent)
+            }
+        }
+        .frame(width: withoutColor ? 9 : 7, height: withoutColor ? 9 : 7)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Live dot, battery and shots left: the only always-on status.
 struct StatusPill: View {
     @Environment(CameraModel.self) private var camera
@@ -13,9 +32,7 @@ struct StatusPill: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(camera.liveViewRunning ? Theme.green : Theme.accent)
-                .frame(width: 7, height: 7)
+            LiveDot(live: camera.liveViewRunning)
             if showsName {
                 Text(camera.cameraName ?? camera.brand.shortTitle)
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
@@ -39,9 +56,7 @@ struct InfoBar<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
-                Circle()
-                    .fill(camera.liveViewRunning ? Theme.green : Theme.accent)
-                    .frame(width: 7, height: 7)
+                LiveDot(live: camera.liveViewRunning)
                 Text(camera.cameraName ?? camera.brand.shortTitle)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.text)
@@ -146,7 +161,10 @@ struct ExposureStrip: View {
     var compact = false
     /// The selected value; one is always selected in the portrait remote.
     var selected: String?
-    @ScaledMetric(relativeTo: .title3) private var valueSize: CGFloat = 20
+    @ScaledMetric(relativeTo: .title3) private var scaledValueSize: CGFloat = 20
+    private var valueSize: CGFloat { min(scaledValueSize, 36) }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
 
     /// The values that get a cell here; white balance, drive and quality are the small line (`SettingLine`).
     static func items(_ camera: CameraModel) -> [String] {
@@ -174,9 +192,21 @@ struct ExposureStrip: View {
     var body: some View {
         // Centred with even gaps, as designed, rather than spread across the width; it only narrows
         // (via the cells' scale factor) when the values don't fit.
-        ViewThatFits(in: .horizontal) {
-            row(spacing: 22, flexible: false)
-            row(spacing: 0, flexible: true)
+        Group {
+            if typeSize.isAccessibilitySize && !compact {
+                // Larger text: the values wrap onto a second row instead of shrinking until they are cut
+                // off. They grow to about twice their size, then stop, so the shutter stays on screen.
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 0) {
+                    ForEach(ExposureStrip.items(camera), id: \.self) { name in
+                        item(name, flexible: true)
+                    }
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    row(spacing: 22, flexible: false)
+                    row(spacing: 0, flexible: true)
+                }
+            }
         }
         .padding(.horizontal, 8)
         .background {
@@ -205,18 +235,18 @@ struct ExposureStrip: View {
             // not a value with a dial. Tapping it says where to change it.
             return AnyView(
                 Text(text)
-                    .font(.num(valueSize, weight: .medium))
+                    .font(.num(fixed: valueSize, weight: .medium))
                     .tracking(0.6)
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.85 : 0.6)
                     .padding(.horizontal, 4)
                     .frame(maxWidth: flexible ? .infinity : nil, minHeight: Theme.target)
                     .fixedSize(horizontal: !flexible, vertical: false)
                     .contentShape(.rect)
                     .onTapGesture { camera.showToast(Self.modeDialHint) }
                     .accessibilityElement()
-                    .accessibilityLabel("Mode: \(text)")
+                    .accessibilityLabel(PropertyFormat.spokenSetting(name, property?.value ?? text))
                     .accessibilityHint(Self.modeDialHint)
             )
         }
@@ -224,19 +254,26 @@ struct ExposureStrip: View {
             active = name
         } label: {
             Text(text)
-                .font(.num(valueSize, weight: isSelected ? .semibold : .medium))
+                .font(.num(fixed: valueSize, weight: isSelected ? .semibold : .medium))
                 .tracking(0.6)
-                .foregroundStyle(isSelected ? Theme.accent : (locked ? Theme.secondary : Color(hex: 0xC9C5BA)))
+                .foregroundStyle(isSelected ? Theme.accent : (locked ? Theme.secondary : Theme.strip))
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.85 : 0.6)
                 .padding(.horizontal, 4)
                 .frame(maxWidth: flexible ? .infinity : nil, minHeight: Theme.target)
                 .fixedSize(horizontal: !flexible, vertical: false)
+                // Without colour, the chosen value is underlined as well as amber.
+                .overlay(alignment: .bottom) {
+                    if isSelected && withoutColor {
+                        Capsule().fill(Theme.accent).frame(height: 3).padding(.horizontal, 6).offset(y: -4)
+                    }
+                }
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(SettingSpec.spec(for: name)?.title ?? name): \(text)")
-        .accessibilityHint("Shows the dial")
+        .accessibilityLabel(PropertyFormat.spokenSetting(name, text))
+        .accessibilityValue(locked ? "Set by the camera" : "")
+        .accessibilityHint(locked ? "Shows why" : "Shows the dial")
         .accessibilityAddTraits(isSelected ? .isSelected : []))
     }
 
@@ -248,6 +285,9 @@ struct ExposureStrip: View {
 /// drive and quality open a sheet of options.
 struct SettingLine: View {
     @Environment(CameraModel.self) private var camera
+    /// 13 pt as designed, growing with larger text up to 20 pt.
+    @ScaledMetric(relativeTo: .footnote) private var scaledSize: CGFloat = 13
+    private var size: CGFloat { min(scaledSize, 20) }
     @Binding var active: String?
     /// Aids that are switched on (212): "Grid on", "Peaking on"… after the settings; tap one to turn it off.
     var aids: [ToolItem] = []
@@ -307,7 +347,7 @@ struct SettingLine: View {
                     if name == "wbvalue" { active = name } else { openSheet(name) }
                 } label: {
                     Text((name == "wbvalue" ? "WB " : "") + camera.stripValue(name, property))
-                        .font(.system(size: 13, weight: on ? .semibold : .regular))
+                        .font(.system(size: size, weight: on ? .semibold : .regular))
                         .foregroundStyle(on ? Theme.accent : Theme.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -317,7 +357,9 @@ struct SettingLine: View {
                         .contentShape(.rect.inset(by: -7))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(SettingSpec.spec(for: name)?.title ?? name): \(camera.stripValue(name, property))")
+                .accessibilityLabel(PropertyFormat.spokenSetting(name, property?.value ?? camera.stripValue(name, property)))
+                .accessibilityHint(name == "wbvalue" ? "Shows the dial" : "Shows the options")
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }

@@ -14,11 +14,14 @@ enum Theme {
     static let surface = Color(hex: 0x161614)
     static let surfaceRaised = Color(hex: 0x1F1F1D)
     /// Hairline between rows; `outline` for a stronger edge (chips, outline buttons).
-    static let stroke = Color(hex: 0x2C2C2A)
-    static let outline = Color(hex: 0x3A3A37)
-    static let text = Color(hex: 0xF4F1EA)
-    static let secondary = Color(hex: 0xA9A8A2)
-    static let tertiary = Color(hex: 0x8F8E88)
+    /// With Increased Contrast on, the greys move toward the text colour and the edges get brighter.
+    static let stroke = Color(hex: 0x2C2C2A, increased: 0x6A6964)
+    static let outline = Color(hex: 0x3A3A37, increased: 0x9A9892)
+    static let text = Color(hex: 0xF4F1EA, increased: 0xFFFFFF)
+    static let secondary = Color(hex: 0xA9A8A2, increased: 0xDAD8D1)
+    static let tertiary = Color(hex: 0x8F8E88, increased: 0xC4C2BB)
+    /// Unselected values in the exposure strip.
+    static let strip = Color(hex: 0xC9C5BA, increased: 0xEEEAE0)
     /// Connected, done.
     static let green = Color(hex: 0x6CD39B)
     /// Recording, destructive, night.
@@ -37,6 +40,16 @@ extension Color {
         self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255)
     }
+
+    /// A colour that switches to `increased` when Increased Contrast is on.
+    init(hex: UInt32, increased: UInt32) {
+        func ui(_ h: UInt32) -> UIColor {
+            UIColor(red: CGFloat((h >> 16) & 0xFF) / 255, green: CGFloat((h >> 8) & 0xFF) / 255,
+                    blue: CGFloat(h & 0xFF) / 255, alpha: 1)
+        }
+        let normal = ui(hex), high = ui(increased)
+        self.init(uiColor: UIColor { $0.accessibilityContrast == .high ? high : normal })
+    }
 }
 
 // MARK: - Type
@@ -46,6 +59,12 @@ extension Font {
     static func num(_ size: CGFloat, weight: Font.Weight = .semibold, relativeTo style: Font.TextStyle = .title) -> Font {
         .custom(weight == .semibold || weight == .bold || weight == .heavy ? "BarlowCondensed-SemiBold" : "BarlowCondensed-Medium",
                 size: size, relativeTo: style)
+    }
+
+    /// Barlow at exactly `size`, for a size that is already scaled (an @ScaledMetric with a cap).
+    static func num(fixed size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+        .custom(weight == .semibold || weight == .bold || weight == .heavy ? "BarlowCondensed-SemiBold" : "BarlowCondensed-Medium",
+                fixedSize: size)
     }
 }
 
@@ -323,6 +342,9 @@ struct CurvedDial: View {
     /// A value that gets the firm haptic as well (0 EV).
     var isAnchor: (String) -> Bool = { _ in false }
     @Binding var selection: String
+    /// What VoiceOver calls the dial ("Aperture") and how it says a value ("f 4"); the drawn label if nil.
+    var accessibilityName = "Dial"
+    var spokenValue: ((String) -> String)? = nil
     let onCommit: (String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -366,8 +388,8 @@ struct CurvedDial: View {
             .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location) })
             .onDisappear { coast?.cancel() }
             .accessibilityElement()
-            .accessibilityLabel("Dial")
-            .accessibilityValue(label(selection))
+            .accessibilityLabel(accessibilityName)
+            .accessibilityValue(spokenValue?(selection) ?? label(selection))
             .accessibilityAdjustableAction { direction in
                 let next = direction == .increment ? index + 1 : index - 1
                 guard options.indices.contains(next) else { return }
@@ -420,7 +442,7 @@ struct CurvedDial: View {
             if stopScale, !near, !isMajor(options[i]) { continue }
             let text = ctx.resolve(Text(label(options[i]))
                 .font(.num(near ? 22 : 19, weight: near ? .semibold : .medium))
-                .foregroundColor(near ? Theme.text : Color(hex: 0xC9C5BA).opacity(max(0.5, 1 - abs(angle) / 50))))
+                .foregroundColor(near ? Theme.text : Theme.strip.opacity(max(0.5, 1 - abs(angle) / 50))))
             let width = text.measure(in: CGSize(width: 400, height: 60)).width
             let half = Double(width / 2 + 7) / Double(labelRadius * .pi / 180)
             let range = (angle - half)...(angle + half)
@@ -538,27 +560,37 @@ struct DialReadout: View {
     let label: String
     let value: String
     var locked = false
+    /// What VoiceOver says ("Aperture, f 4"); label and value as drawn if nil.
+    var spoken: String? = nil
+    @ScaledMetric(relativeTo: .caption) private var labelSize: CGFloat = 12
+    /// 68 pt is already display size: it grows a little with larger text, then stops, so the dial under it
+    /// keeps its room. Its box grows with it, so the digits are never cut off.
+    @ScaledMetric(relativeTo: .title) private var boxHeight: CGFloat = 70
 
     var body: some View {
         VStack(spacing: 2) {
             Text(label.uppercased())
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: min(labelSize, 22), weight: .medium))
                 .tracking(1.7)
                 .foregroundStyle(Theme.accent)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Text(value)
                 .font(.num(68))
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .foregroundStyle(locked ? Theme.secondary : Theme.text)
                 .contentTransition(.numericText())
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 // Full size always (design: 68 pt); only a very long value narrows it.
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(height: 70)
+                .frame(minHeight: min(boxHeight, 80))
         }
         .frame(maxWidth: .infinity)
         .layoutPriority(1)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken ?? "\(label), \(value)")
+        .accessibilityValue(locked ? "Set by the camera" : "")
     }
 }
 
@@ -733,7 +765,9 @@ private struct DScreen<Screen: View>: ViewModifier {
                 screen().presentationSizing(.page).presentationBackground(Theme.background)
             }
         } else {
-            content.fullScreenCover(isPresented: $isPresented) { screen() }
+            // The camera is passed on explicitly: in a compact window on macOS 27 the cover doesn't inherit it,
+            // and every screen that reads it would crash.
+            content.fullScreenCover(isPresented: $isPresented) { screen().environment(CameraModel.shared) }
         }
     }
 }

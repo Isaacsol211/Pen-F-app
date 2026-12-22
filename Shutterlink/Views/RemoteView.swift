@@ -8,6 +8,8 @@ struct RemoteView: View {
     @State private var showReport = false
     @State private var showAllSettings = false
     @State private var showAstro = false
+    /// How to add the Fire Shutter control.
+    @State private var showFireShutter = false
     /// The unlock screen, with the locked tool that opened it.
     @State private var unlockPrompt: UnlockPrompt?
     /// The tool panel that is open: a sheet on a phone, a panel in the workspace inspector.
@@ -34,6 +36,7 @@ struct RemoteView: View {
     @State private var showMore = false
     @AppStorage(VolumeShutterKey.enabled) private var volumeShutter = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         GeometryReader { geo in
@@ -89,7 +92,7 @@ struct RemoteView: View {
         .task { await camera.runSceneAssistant() }
         // The Mac menu bar and iPad keyboard shortcuts (see KeyCommands.swift).
         .focusedSceneValue(\.remoteActions, remoteActions)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        // Every text size, up to the largest accessibility sizes: the readouts wrap instead of shrinking.
         // Red night-vision mode keeps your eyes dark-adapted under the stars. Applied only when on:
         // a colour filter over the whole screen forces it to re-render offscreen on every frame.
         // The design's bottom panels (208, 209, 219–221), drawn by the app, edge to edge.
@@ -103,6 +106,7 @@ struct RemoteView: View {
         .dPanel(isPresented: $showMore, title: camera.cameraName ?? "Camera") {
             moreSheet
         }
+        .dPanel(isPresented: $showFireShutter, title: "Shoot from the Lock Screen") { FireShutterSteps() }
         .modifier(NightVision(enabled: nightMode))
         .overlay {
             ZStack {
@@ -135,6 +139,10 @@ struct RemoteView: View {
         .fullScreenCover(isPresented: $pocketMode) { PocketModeView() }
         .fullScreenCover(isPresented: $showGallery) { GalleryView() }
         .onChange(of: showLoupe) { _, on in Task { await camera.setLoupe(on) } }
+        // Once the camera's settings are read, as the preset's steps depend on them.
+        .onChange(of: camera.properties.isEmpty ? nil : camera.linkedPreset, initial: true) { _, preset in
+            if let preset { openLinkedPreset(preset) }
+        }
         .onChange(of: camera.isMovieMode) {
             if activeSetting == "exposemovie", !camera.isMovieMode {
                 withAnimation(.snappy) { activeSetting = nil }
@@ -213,7 +221,9 @@ struct RemoteView: View {
                     .aspectRatio(4.0 / 3.0, contentMode: .fit)
                     // On short phones (iPhone SE: 647 pt) the full-width picture would push the shutter row
                     // off the bottom, so the picture gives up the height the controls under it need.
-                    .frame(maxHeight: max(180, height - Self.portraitControlsHeight))
+                    // Larger text wraps the readouts onto a second row, so the picture gives up that too.
+                    .frame(maxHeight: max(180, height - Self.portraitControlsHeight
+                                               - (typeSize.isAccessibilitySize ? 90 : typeSize > .xLarge ? 20 : 0)))
                     .overlay(alignment: .top) { ErrorBanner().padding(.top, 8) }
                 if camera.properties.isEmpty {
                     Text("Reading camera settings…")
@@ -560,6 +570,31 @@ struct RemoteView: View {
         leavePresets { withAnimation(.snappy) { open(.bracket) } }
     }
 
+    /// Opens Presets at the one a link asked for, with the same unlock rule as the Presets tile. It only
+    /// shows it: applying it takes a tap.
+    private func openLinkedPreset(_ preset: PresetRecipe) {
+        camera.linkedPreset = nil
+        guard DeepLink.action(connected: camera.phase == .connected, busy: camera.isBusyForLinks) == .open else {
+            debugLog("deep link: the camera is busy, left alone")
+            camera.showToast("\(preset.title) is in Tools ▸ Presets")
+            return
+        }
+        // Whatever covers the remote has to go first.
+        let covered = showGallery || showLog || showReport || showAllSettings || showAstro || pocketMode || unlockPrompt != nil
+        showGallery = false; showLog = false; showReport = false; showAllSettings = false; showAstro = false
+        pocketMode = false; unlockPrompt = nil
+        showMore = false; toolsOpen = false; settingSheet = nil; showFireShutter = false
+        confirmDisconnect = false; confirmPowerOff = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.6 : 0)) {
+            guard camera.phase == .connected else { return }
+            pro("Presets") {
+                debugLog("deep link: opens Presets at \(preset.rawValue)")
+                open(.presets)
+                camera.presetToShow = preset
+            }()
+        }
+    }
+
     /// Closes the presets, then runs `next`: on a phone the presets sheet has to go before another
     /// sheet can come up.
     private func leavePresets(then next: @escaping () -> Void) {
@@ -662,6 +697,7 @@ struct RemoteView: View {
         MoreSheet(
             openUnlock: { showMore = false; unlockPrompt = UnlockPrompt(feature: nil) },
             openHighRes: { showMore = false; open(.highRes) },
+            fireShutter: { showMore = false; showFireShutter = true },
             allSettings: { showMore = false; showAllSettings = true },
             log: { showMore = false; showLog = true },
             report: { showMore = false; showReport = true },
@@ -804,9 +840,23 @@ struct LandscapeValues: View {
     @Binding var active: String?
 
     var body: some View {
+        // With larger text the row can outgrow the picture: then it scrolls sideways rather than
+        // running off the screen.
+        ViewThatFits(in: .horizontal) {
+            row
+            ScrollView(.horizontal, showsIndicators: false) { row }
+        }
+        // Over the picture: grows with the text size, but stops before it covers half the frame.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .animation(.snappy, value: active)
+        .disabled(camera.isBusyExposing)
+        .feedback(.select, trigger: active)
+    }
+
+    private var row: some View {
         let names = ExposureStrip.items(camera).filter { $0 != "takemode" }
         let selected = active ?? (names.contains("shutspeedvalue") ? "shutspeedvalue" : names.first)
-        HStack(alignment: .lastTextBaseline, spacing: 26) {
+        return HStack(alignment: .lastTextBaseline, spacing: 26) {
             ForEach(names, id: \.self) { name in
                 let on = name == selected
                 Button {
@@ -820,7 +870,7 @@ struct LandscapeValues: View {
                         }
                         Text(ExposureStrip.text(name, camera: camera))
                             .font(.num(on ? 40 : 22, weight: on ? .semibold : .medium))
-                            .foregroundStyle(on ? Theme.text : Color(hex: 0xC9C5BA))
+                            .foregroundStyle(on ? Theme.text : Theme.strip)
                             .lineLimit(1)
                             .fixedSize()
                     }
@@ -828,7 +878,8 @@ struct LandscapeValues: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(SettingSpec.spec(for: name)?.title ?? name): \(ExposureStrip.text(name, camera: camera))")
+                .accessibilityLabel(PropertyFormat.spokenSetting(name, ExposureStrip.text(name, camera: camera)))
+                .accessibilityHint("Shows the dial")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
             let extras = ["wbvalue", "drivemode"].compactMap { name in
@@ -837,17 +888,18 @@ struct LandscapeValues: View {
             if !extras.isEmpty {
                 Text(extras.joined(separator: " · "))
                     .font(.num(18, weight: .medium))
-                    .foregroundStyle(Color(hex: 0xC9C5BA))
+                    .foregroundStyle(Theme.strip)
                     .lineLimit(1)
                     .fixedSize()
+                    .accessibilityLabel(["wbvalue", "drivemode"].compactMap { name in
+                        camera.properties[name].map { PropertyFormat.spokenSetting(name, $0.value) }
+                    }.joined(separator: ". "))
             }
         }
         .padding(.bottom, 6)
         .padding(.leading, 22)
+        .padding(.trailing, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.snappy, value: selected)
-        .disabled(camera.isBusyExposing)
-        .feedback(.select, trigger: active)
     }
 }
 
@@ -869,6 +921,8 @@ struct ExposingReadout: View {
                 Text(Duration.seconds(shown.rounded(.down))
                     .formatted(.time(pattern: .minuteSecond(padMinuteToLength: open ? 2 : 1))))
                     .font(.num(100))
+                    // Already display size; growing it further would push it out of its box.
+                    .dynamicTypeSize(...DynamicTypeSize.large)
                     .monospacedDigit()
                     .foregroundStyle(Theme.text)
                     .contentTransition(.numericText(countsDown: camera.exposureDuration != nil))
@@ -1162,6 +1216,11 @@ struct ErrorBanner: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            // Stays for as long as the camera is out of reach, whatever else fails meanwhile.
+            if camera.link.isDown {
+                banner("Lost contact with the camera. Check that this \(Platform.device) is still on the camera's Wi-Fi.",
+                       icon: "wifi.exclamationmark", color: Theme.accent, tint: Theme.red.opacity(0.3))
+            }
             if let error = camera.lastError {
                 banner(error, icon: "exclamationmark.triangle.fill", color: Theme.accent, tint: Theme.red.opacity(0.3)) {
                     camera.lastError = nil
@@ -1172,6 +1231,7 @@ struct ErrorBanner: View {
                     camera.dismissCameraNote()
                 }
             }
+            if !camera.link.isDown, camera.lastError == nil, camera.cameraNote == nil { FireShutterTipCard() }
             // A one-tap setup that's on stays in view, with its way back.
             if let on = camera.presetUndo, !camera.presetRunning {
                 Button {
@@ -1190,18 +1250,21 @@ struct ErrorBanner: View {
             }
         }
         .animation(.snappy, value: camera.presetUndo)
+        .animation(.snappy, value: camera.link.isDown)
     }
 
     private func banner(_ text: String, icon: String, color: Color, tint: Color,
-                        dismiss: @escaping () -> Void) -> some View {
+                        dismiss: (() -> Void)? = nil) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon).foregroundStyle(color)
             Text(text).font(.footnote).lineLimit(expanded ? nil : 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
                 .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
-            Button { withAnimation { dismiss() } } label: { Image(systemName: "xmark") }
-                .accessibilityLabel("Dismiss")
+            if let dismiss {
+                Button { withAnimation { dismiss() } } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("Dismiss")
+            }
         }
         .padding(12)
         .surface(.regular.tint(tint), in: .rect(cornerRadius: 18, style: .continuous))
@@ -1366,7 +1429,11 @@ struct ShutterButton: View {
         .animation(Motion.shutter, value: awaiting)
         .accessibilityElement()
         .accessibilityLabel(movie ? (camera.isRecordingMovie ? "Stop recording" : "Record movie") : "Shutter")
+        .accessibilityValue(accessibilityState(enabled: enabled))
+        .accessibilityHint(movie || !camera.isOpenEndedShutter ? ""
+                           : (camera.isShooting ? "Ends the exposure" : "Opens the shutter until you tap again"))
         .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(.startsMediaSession)
         .accessibilityAction {
             Task { await camera.pressShutterOnce() }
         }
@@ -1374,6 +1441,22 @@ struct ShutterButton: View {
 }
 
 extension ShutterButton {
+    /// What VoiceOver adds after "Shutter": why it can't fire, or what's running.
+    fileprivate func accessibilityState(enabled: Bool) -> String {
+        if camera.bracket.running {
+            return "\(camera.bracket.isFocusStack ? "Focus stack" : "Bracketing"), \(camera.bracket.done + 1) of \(camera.bracket.total)"
+        }
+        if camera.interval.running { return "Interval running, \(camera.interval.done) shots" }
+        if camera.isRecordingMovie { return "Recording" }
+        if camera.exposureStartedAt != nil {
+            return camera.exposureDuration.map { "Exposing for \(CameraModel.durationLabel($0))" } ?? "Shutter open"
+        }
+        if !enabled { return camera.mode == .rec ? "Busy" : "Not available right now" }
+        return camera.isOpenEndedShutter
+            ? PropertyFormat.spoken("shutspeedvalue", camera.properties["shutspeedvalue"]?.value ?? "")
+            : ""
+    }
+
     /// Shows the blades until the camera confirms, or for at most 5 s (a camera that never says).
     fileprivate func waitForCamera(since counter: Int) {
         awaiting = true
@@ -1446,6 +1529,7 @@ private struct MoreSheet: View {
     @Environment(CameraModel.self) private var camera
     let openUnlock: () -> Void
     let openHighRes: () -> Void
+    let fireShutter: () -> Void
     let allSettings: () -> Void
     let log: () -> Void
     let report: () -> Void
@@ -1490,6 +1574,9 @@ private struct MoreSheet: View {
                 Spacer().frame(height: 14)
                 if camera.capabilities.highResShot {
                     Button(action: openHighRes) { row("High Res Shot helper", chevron: true) }
+                }
+                if FireShutterTip.isAvailable {
+                    Button(action: fireShutter) { row(UIDevice.current.userInterfaceIdiom == .pad ? "Shoot from Control Center" : "Shoot from the Lock Screen", chevron: true) }
                 }
                 if camera.capabilities.clockSync {
                     Button {

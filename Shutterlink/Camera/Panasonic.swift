@@ -597,29 +597,28 @@ final class PanasonicDriver: CameraDriver {
     private func startKeepAlive() {
         keepAlive?.cancel()
         keepAlive = Task { [weak self] in
-            var failures = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled, self.camera.phase != .disconnected else { return }
-                do {
-                    let reply = try await self.lumixCommand([("mode", "getstate")], timeout: 3, log: false)
-                    if failures >= 3 { self.camera.lastError = nil }
-                    failures = 0
-                    self.applyLumixState(reply)
-                    // If frames stop, ask again (the camera can drop the stream after a hiccup).
-                    if self.camera.liveViewRunning, self.camera.mode == .rec, self.camera.isLiveViewStalled(at: Date()),
-                       Date().timeIntervalSince(self.lumix.lastStreamKick) > 3 {
-                        self.lumix.lastStreamKick = Date()
-                        _ = try? await self.lumixCommand([("mode", "startstream"), ("value", String(self.camera.udpPort))])
-                    }
-                } catch {
-                    failures += 1
-                    if failures == 3 {
-                        self.camera.lastError = "Lost contact with the camera. Check that this \(Platform.device) is still on the camera's Wi-Fi."
-                    }
+                // No answer: LinkMonitor hears of it from the client and says when contact is lost.
+                guard let reply = try? await self.lumixCommand([("mode", "getstate")], timeout: 3, log: false) else { continue }
+                self.applyLumixState(reply)
+                // If frames stop, ask again (the camera can drop the stream after a hiccup).
+                if self.camera.liveViewRunning, self.camera.mode == .rec, self.camera.isLiveViewStalled(at: Date()),
+                   Date().timeIntervalSince(self.lumix.lastStreamKick) > 3 {
+                    self.lumix.lastStreamKick = Date()
+                    _ = try? await self.lumixCommand([("mode", "startstream"), ("value", String(self.camera.udpPort))])
                 }
             }
         }
+    }
+
+    /// getstate, which the camera answers in every mode (a refusal is a <camrply> too).
+    func probe() async -> Bool {
+        let command = [("mode", "getstate")]
+        let reply = camera.link == .up ? try? await client.get("cam", command, timeout: 3, log: false)
+            : try? await client.getUrgent("cam", command, timeout: 3, log: false)
+        return reply.map { String(decoding: $0, as: UTF8.self).contains("camrply") } ?? false
     }
 
     func powerOff() async {

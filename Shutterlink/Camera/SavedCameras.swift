@@ -70,8 +70,9 @@ extension CameraModel {
 
     /// Reconnects to a camera from the home screen: its brand and address, no auto-detect. When
     /// Shutterlink joined the camera's Wi-Fi before, it joins it again first, so one tap does it all.
-    /// `waitingUntil` gives iOS time to rejoin by itself (the Action button).
-    func connect(to saved: SavedCamera, waitingUntil deadline: Date? = nil) async {
+    /// `waitingUntil` gives iOS time to rejoin by itself (the Action button). `joinWiFi` is off for the
+    /// Fire Shutter control: iOS lets an app join Wi-Fi only while it's on screen.
+    func connect(to saved: SavedCamera, waitingUntil deadline: Date? = nil, joinWiFi: Bool = true) async {
         guard phase == .disconnected else { return }
         // Before joining the camera's Wi-Fi, which would cut the App Store off.
         guard await mayConnect() else { return }
@@ -81,7 +82,7 @@ extension CameraModel {
         capabilities = saved.brand.defaultCapabilities
         connectingTo = saved
         defer { connectingTo = nil }
-        if let network = savedNetwork(for: saved) {
+        if joinWiFi, let network = savedNetwork(for: saved) {
             guard await join(network) else { return }
             await connect(waitingUntil: max(deadline ?? .distantPast, Date().addingTimeInterval(30)))
         } else {

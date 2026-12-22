@@ -280,6 +280,7 @@ struct ConnectView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
             CapsLabel("Your cameras")
+                .accessibilityAddTraits(.isHeader)
             Text("No cameras yet")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.text)
@@ -297,14 +298,17 @@ struct ConnectView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 CapsLabel("Your cameras")
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(editingCameras ? "Done" : "Edit") {
                     withAnimation(.snappy) { editingCameras.toggle() }
                 }
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.text)
-                .frame(minHeight: Theme.target)
+                .frame(minWidth: Theme.target, minHeight: Theme.target)
+                .contentShape(.rect)
                 .disabled(camera.phase != .disconnected)
+                .accessibilityLabel(editingCameras ? "Done editing cameras" : "Edit cameras")
             }
             .padding(.bottom, -10)
             // Under the heading, as designed (103).
@@ -376,6 +380,7 @@ struct ConnectView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(saved.name), \(saved.brand.title), last used \(lastUsed)")
+        .accessibilityValue(connecting ? "Connecting" : "")
         .accessibilityHint("Connects to this camera")
         .accessibilityAddTraits(.isButton)
     }
@@ -393,6 +398,7 @@ struct ConnectView: View {
         }
         .buttonStyle(.plain)
         .disabled(camera.phase != .disconnected)
+        .accessibilityLabel("Add a camera")
     }
 
     private func addButton(minHeight: CGFloat) -> some View {
@@ -413,10 +419,12 @@ struct ConnectView: View {
         }
         .buttonStyle(.plain)
         .disabled(camera.phase != .disconnected)
+        .accessibilityLabel("Add a camera")
     }
 
     private func card(_ saved: SavedCamera, hero: Bool = false) -> some View {
         let connecting = camera.phase == .connecting && connectingID == saved.id
+        let spokenState: String = connecting ? "Connecting" : ""
         let lastUsed = saved.lastUsed.formatted(.relative(presentation: .named))
         return Button {
             connectingID = saved.id
@@ -495,6 +503,7 @@ struct ConnectView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(saved.name), \(saved.brand.title), last used \(lastUsed)")
+        .accessibilityValue(spokenState)
         .accessibilityHint("Connects to this camera")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: "Forget this camera") { camera.forget(saved) }
@@ -517,12 +526,36 @@ struct ConnectView: View {
 
     // MARK: - Footer
 
+    /// A link asked for a preset, which needs the camera: it opens once there is one.
+    private func linkedPresetNote(_ preset: PresetRecipe) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: preset.icon).foregroundStyle(Theme.accent).accessibilityHidden(true)
+            Text("\(preset.title) opens once the camera is connected.")
+                .font(.footnote)
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { withAnimation(.snappy) { camera.linkedPreset = nil } } label: {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.secondary)
+                    .frame(width: Theme.target, height: Theme.target)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Don't open \(preset.title)")
+        }
+        .padding(.leading, 14)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+    }
+
     /// Problems and the Wi-Fi state stay in view; first run gets the Add button here too.
     private func footer(workspace: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let error = camera.lastError, !showAdd {
                 ConnectErrorBanner(text: error, report: { showReport = true }) { camera.lastError = nil }
             }
+            if let preset = camera.linkedPreset { linkedPresetNote(preset) }
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 WifiStatusRow(address: NetworkInfo.wifiAddress(), host: camera.expectedHost)
             }

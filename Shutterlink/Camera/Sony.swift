@@ -61,10 +61,10 @@ final class SonyDriver: CameraDriver {
     /// Calls `method` and returns its result array.
     @discardableResult
     func call(_ method: String, _ params: [Any] = [], service: String = "camera", version: String = "1.0",
-              timeout: TimeInterval = 10, log: Bool = true) async throws -> [Any] {
+              timeout: TimeInterval = 10, log: Bool = true, urgent: Bool = false) async throws -> [Any] {
         rpcID += 1
         let body: [String: Any] = ["method": method, "params": params, "id": rpcID, "version": version]
-        let reply = try await client.requestJSON("POST", "/sony/\(service)", json: body, timeout: timeout, log: log)
+        let reply = try await client.requestJSON("POST", "/sony/\(service)", json: body, timeout: timeout, log: log, urgent: urgent)
         if let error = reply["error"] as? [Any] {
             throw SonyError(code: error.first as? Int ?? -1, message: error.dropFirst().first as? String ?? "", method: method)
         }
@@ -134,21 +134,21 @@ final class SonyDriver: CameraDriver {
     private func startEvents() {
         eventTask?.cancel()
         eventTask = Task { [weak self] in
-            var failures = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, !Task.isCancelled, self.camera.phase == .connected else { continue }
-                do {
-                    let result = try await self.call("getEvent", [false], timeout: 5, log: false)
-                    failures = 0
-                    self.applyEvent(result)
-                } catch {
-                    failures += 1
-                    if failures == 3 {
-                        self.camera.lastError = "Lost contact with the camera. Check that this \(Platform.device) is still on the camera's Wi-Fi."
-                    }
-                }
+                // No answer: LinkMonitor hears of it from the client and says when contact is lost.
+                if let result = try? await self.call("getEvent", [false], timeout: 5, log: false) { self.applyEvent(result) }
             }
+        }
+    }
+
+    func probe() async -> Bool {
+        do {
+            applyEvent(try await call("getEvent", [false], timeout: 3, log: false, urgent: camera.link != .up))
+            return true
+        } catch {
+            return error is SonyError
         }
     }
 

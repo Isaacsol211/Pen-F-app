@@ -37,7 +37,10 @@ struct Hairline: View {
 struct ExposureGrid: View {
     @Environment(CameraModel.self) private var camera
     @Binding var active: String?
-    @ScaledMetric(relativeTo: .title2) private var valueSize: CGFloat = 23
+    @ScaledMetric(relativeTo: .title2) private var scaledValueSize: CGFloat = 23
+    /// Grows with the text size up to about twice the design's, then stops.
+    private var valueSize: CGFloat { min(scaledValueSize, 46) }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var items: [String] {
         var names = ["focalvalue", "shutspeedvalue", "isospeedvalue", "expcomp", "wbvalue", "drivemode", "quality"]
@@ -46,7 +49,8 @@ struct ExposureGrid: View {
     }
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+        // Two across at the accessibility text sizes, so the bigger values keep their full width.
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 3), spacing: 8) {
             ForEach(items, id: \.self) { name in
                 cell(name)
             }
@@ -104,14 +108,15 @@ struct ExposureGrid: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(SettingSpec.spec(for: name)?.title ?? name): \(value)\(auto ? ", automatic" : "")")
+        .accessibilityLabel(PropertyFormat.spokenSetting(name, name == "wbvalue" || name == "drivemode" ? property?.value ?? value : value))
+        .accessibilityValue(auto ? "Automatic" : (locked ? "Set by the camera" : ""))
         .accessibilityHint("Shows the options")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func readout(_ text: String, scale: CGFloat) -> some View {
         Text(text)
-            .font(.num(valueSize * scale * 1.15))
+            .font(.num(fixed: valueSize * scale * 1.15))
             .lineLimit(1)
     }
 

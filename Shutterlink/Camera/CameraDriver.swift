@@ -65,6 +65,10 @@ protocol CameraDriver: AnyObject {
     /// Stops background tasks and closes sockets; called once the model forgets the camera.
     func teardown()
     func powerOff() async
+    /// Asks the camera for something small, to find out whether it can still be reached. True when it
+    /// was the camera that answered, even with a refusal. After a first miss it skips the request
+    /// queue, which may be held up by a request that was lost.
+    func probe() async -> Bool
 
     /// Shooting mode with live view; also called after browsing the card.
     func enterRecMode() async

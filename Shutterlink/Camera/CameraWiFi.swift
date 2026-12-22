@@ -18,6 +18,16 @@ struct CameraNetwork: Equatable, Sendable {
 enum CameraWiFi {
     static let canJoin = !Platform.isMac
 
+    #if DEBUG
+    /// Request log ▸ Reconnect tests can switch it, to compare the two on a real camera.
+    static var joinOnce: Bool {
+        get { UserDefaults.standard.bool(forKey: "debug.joinOnce") }
+        set { UserDefaults.standard.set(newValue, forKey: "debug.joinOnce") }
+    }
+    #else
+    static let joinOnce = false
+    #endif
+
     /// The Wi-Fi network the phone is on and whether it has a password; nil when iOS won't say
     /// (it tells apps only about networks they joined themselves, or with location access).
     static func current() async -> (ssid: String, secure: Bool)? {
@@ -48,7 +58,7 @@ enum CameraWiFi {
             : NEHotspotConfiguration(ssid: ssid, passphrase: network.password, isWEP: false)
         // Kept (not join-once) so iOS treats it like a network joined in Settings: join-once networks
         // drop 15 s after the app leaves the screen, which would end a Watch-triggered shoot.
-        configuration.joinOnce = false
+        configuration.joinOnce = joinOnce
         do {
             try await NEHotspotConfigurationManager.shared.apply(configuration)
             try await waitUntilOn(ssid, withPassword: !network.password.isEmpty)

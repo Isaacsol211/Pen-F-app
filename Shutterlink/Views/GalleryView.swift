@@ -499,6 +499,18 @@ private struct ThumbnailCell: View {
                 .foregroundStyle(Color(hex: 0xE8B04A))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    /// "Photo 12, RAW, starred, 18 December, 9:41 PM": what the thumbnail is, for VoiceOver.
+    private var accessibilityText: String {
+        var parts = ["\(image.isVideo ? "Video" : "Photo") \(frameNumber)"]
+        if image.fileExtension != "JPG" && !image.isVideo { parts.append(image.fileExtension) }
+        if image.looksHighRes { parts.append("high resolution") }
+        if camera.isStarred(image) { parts.append("starred") }
+        parts.append(image.date.formatted(date: .abbreviated, time: .shortened))
+        return parts.joined(separator: ", ")
     }
 
     private var picture: some View {
