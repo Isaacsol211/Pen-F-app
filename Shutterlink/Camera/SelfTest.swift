@@ -13,6 +13,10 @@ enum DriverSelfTest {
         let args = ProcessInfo.processInfo.arguments
         // `-mockConnect <brand> <127.0.0.1:port>` just connects to a mock and stays, for looking at the UI.
         if let j = args.firstIndex(of: "-mockConnect"), j + 2 < args.count, args[j + 2].hasPrefix("127.") {
+            if args[j + 1] == "demo" {
+                Task { await camera.connectDemo() }
+                return
+            }
             camera.setBrand(CameraBrand(rawValue: args[j + 1]))
             camera.host = args[j + 2]
             Task { await camera.connect() }
@@ -71,9 +75,15 @@ enum DriverSelfTest {
             }.joined(separator: " ")
         }
 
-        camera.setBrand(CameraBrand(rawValue: brand))   // nil (for "auto") = auto-detect
-        camera.host = host
-        await camera.connect()
+        // `-selfTest demo 127.0.0.1` runs the built-in demo camera, which mustn't leave anything behind.
+        let kept = (cameras: camera.savedCameras, brand: camera.brand, trial: AppUnlock.shared.trialStarted)
+        if brand == "demo" {
+            await camera.connectDemo()
+        } else {
+            camera.setBrand(CameraBrand(rawValue: brand))   // nil (for "auto") = auto-detect
+            camera.host = host
+            await camera.connect()
+        }
         check("connect", camera.phase == .connected,
               "brand=\(camera.brand.rawValue) name=\(camera.cameraName ?? "-") error=\(camera.lastError ?? "-")")
         guard camera.phase == .connected else { return }
@@ -97,7 +107,7 @@ enum DriverSelfTest {
         }
 
         if camera.capabilities.tapToFocus {
-            await camera.tapFocus(normalized: CGPoint(x: 0.4, y: 0.6))
+            await camera.tapFocus(normalized: camera.isDemo ? CGPoint(x: 0.63, y: 0.43) : CGPoint(x: 0.4, y: 0.6))
             check("tap focus", camera.lastError == nil, "afState=\(camera.liveInfo.afState) \(camera.lastError ?? "")")
         }
 
@@ -198,7 +208,9 @@ enum DriverSelfTest {
         // Motion trigger: the mock's frame number (bottom left) changes every frame, so a box over it must fire.
         await quickExposure()
         await wait(8) { camera.recentFrame != nil }
-        camera.motion.region = CGRect(x: 0.17, y: 0.86, width: 0.18, height: 0.13)
+        // The demo's pinwheel turns on the right.
+        camera.motion.region = camera.isDemo ? CGRect(x: 0.5, y: 0.25, width: 0.25, height: 0.35)
+            : CGRect(x: 0.17, y: 0.86, width: 0.18, height: 0.13)
         camera.motion.sensitivity = 1
         camera.motion.cooldown = 1
         let beforeMotion = camera.shotCounter
@@ -269,6 +281,10 @@ enum DriverSelfTest {
         }
 
         await camera.disconnect()
+        if brand == "demo" {
+            check("demo leaves nothing behind", !camera.isDemo && camera.savedCameras == kept.cameras && camera.brand == kept.brand
+                    && AppUnlock.shared.trialStarted == kept.trial && camera.cameraName == nil && camera.lastShot == nil)
+        }
     }
 }
 #endif

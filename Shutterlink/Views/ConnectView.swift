@@ -49,7 +49,7 @@ struct ConnectView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             // While connecting (104) the screen is only the connecting view; no footer.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !(camera.phase == .connecting && !showAdd) { footer(workspace: workspace) }
+                if !(camera.phase == .connecting && !showAdd) { footer(workspace: workspace, short: geo.size.height < 500) }
             }
             .onAppear { isWorkspace = workspace }
             .onChange(of: workspace) { _, value in isWorkspace = value }
@@ -329,7 +329,7 @@ struct ConnectView: View {
                 ForEach(Array(camera.savedCameras.enumerated()), id: \.element.id) { card($1, hero: $0 == 0) }
                 addButton(minHeight: 60)
             }
-
+            demoButton
         }
     }
 
@@ -550,7 +550,24 @@ struct ConnectView: View {
     }
 
     /// Problems and the Wi-Fi state stay in view; first run gets the Add button here too.
-    private func footer(workspace: Bool) -> some View {
+    /// The built-in demo camera, for anyone without a supported camera at hand.
+    private var demoButton: some View {
+        Button {
+            Task { await camera.connectDemo() }
+        } label: {
+            Label("Try without a camera", systemImage: "play.circle")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(minHeight: Theme.target)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(camera.phase != .disconnected)
+        .accessibilityHint("Opens a demo camera with a live picture, no camera or trial needed")
+    }
+
+    /// `short`: a phone on its side, where the first run's two buttons go next to each other.
+    private func footer(workspace: Bool, short: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let error = camera.lastError, !showAdd {
                 ConnectErrorBanner(text: error, report: { showReport = true }) { camera.lastError = nil }
@@ -560,14 +577,18 @@ struct ConnectView: View {
                 WifiStatusRow(address: NetworkInfo.wifiAddress(), host: camera.expectedHost)
             }
             if camera.savedCameras.isEmpty && camera.phase != .connecting {
-                Button {
-                    showAdd = true
-                } label: {
-                    Text("Add your camera").frame(maxWidth: .infinity)
+                let layout = workspace || short ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 2))
+                layout {
+                    Button {
+                        showAdd = true
+                    } label: {
+                        Text("Add your camera").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.outline)
+                    // In the workspace the button stays a button, not a bar across a 13-inch screen.
+                    .frame(maxWidth: workspace ? 360 : .infinity)
+                    demoButton
                 }
-                .buttonStyle(.outline)
-                // In the workspace the button stays a button, not a bar across a 13-inch screen.
-                .frame(maxWidth: workspace ? 360 : .infinity)
             }
         }
         .padding(.horizontal, workspace ? 32 : 20)

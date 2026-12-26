@@ -87,7 +87,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
         }
         s.cameraName = camera.cameraName
         // The Watch remote follows the iPhone: it works while Shutterlink is unlocked or in its free trial.
-        guard AppUnlock.shared.isUnlocked else {
+        guard camera.toolsUnlocked else {
             s.message = "Start the free trial or unlock Shutterlink in the iPhone app"
             return s
         }
@@ -148,7 +148,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     private func handle(_ command: WatchCommand, delay: Double, value: String?, on: Bool) {
         guard let camera else { return }
         if command != .preview && command != .hello { debugLog("watch: \(command.rawValue) delay=\(delay) value=\(value ?? "-")") }
-        if [.shutter, .setEV].contains(command) || (command == .preview && on), !AppUnlock.shared.isUnlocked {
+        if [.shutter, .setEV].contains(command) || (command == .preview && on), !camera.toolsUnlocked {
             previewOn = false
             flash("Unlock Shutterlink in the iPhone app")
             return

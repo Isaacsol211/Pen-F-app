@@ -111,7 +111,8 @@ struct RemoteView: View {
         .overlay {
             ZStack {
                 if confirmDisconnect {
-                    DialogCard(title: "Disconnect from the camera?", action: "Disconnect", compact: true,
+                    DialogCard(title: camera.isDemo ? "Leave the demo?" : "Disconnect from the camera?",
+                               action: camera.isDemo ? "Leave" : "Disconnect", compact: true,
                                onAction: { confirmDisconnect = false; Task { await camera.disconnect() } },
                                onCancel: { confirmDisconnect = false })
                 }
@@ -650,7 +651,7 @@ struct RemoteView: View {
         case .setting, .showGrid: false
         case .recipe, .freezeMotion, .exposeToTheRight, .openND: true
         }
-        if needsUnlock, !AppUnlock.shared.isUnlocked {
+        if needsUnlock, !camera.toolsUnlocked {
             unlockPrompt = UnlockPrompt(feature: suggestion.actionTitle)
             return
         }
@@ -714,7 +715,7 @@ struct RemoteView: View {
     /// Runs a tool's action while Shutterlink is unlocked (or in its trial); otherwise opens the unlock screen.
     private func pro(_ feature: String, _ action: @escaping () -> Void) -> () -> Void {
         {
-            if AppUnlock.shared.isUnlocked {
+            if camera.toolsUnlocked {
                 action()
             } else {
                 withAnimation(.snappy) { toolsOpen = false }
@@ -727,7 +728,7 @@ struct RemoteView: View {
     private func panelTool(_ panel: SidePanel, id: String, title: String, feature: String,
                            running: Bool = false) -> ToolItem {
         ToolItem(id: id, icon: panel.icon, title: title, on: running || sidePanel == panel, opens: true,
-                 locked: !AppUnlock.shared.isUnlocked, action: pro(feature) {
+                 locked: !camera.toolsUnlocked, action: pro(feature) {
             // Bracket opens on Exposure; Focus stack has its own tile.
             if panel == .bracket { UserDefaults.standard.set(false, forKey: "bracket.focus") }
             toolsOpen = false; afterSheet { toggle(panel) }
@@ -740,7 +741,7 @@ struct RemoteView: View {
             // Stays on once applied; tapping it then turns it off and puts the old settings back.
             ToolItem(id: "astro", icon: "moon.stars.fill", title: "Astro", on: camera.isPresetOn(PresetRecipe.astro.id),
                      opens: !camera.isPresetOn(PresetRecipe.astro.id),
-                     locked: !AppUnlock.shared.isUnlocked, action: pro("Astro") {
+                     locked: !camera.toolsUnlocked, action: pro("Astro") {
                 toolsOpen = false
                 if camera.isPresetOn(PresetRecipe.astro.id) {
                     Task { await camera.undoPreset() }
@@ -764,7 +765,7 @@ struct RemoteView: View {
             // Its own tile so it's easy to find; the same screen as Bracket, on its Focus tab (305–307).
             ToolItem(id: "focusstack", icon: "square.stack.3d.forward.dottedline", title: "Focus stack",
                      on: camera.bracket.running && camera.bracket.isFocusStack, opens: true,
-                     locked: !AppUnlock.shared.isUnlocked, action: pro("Bracketing and focus stacking") {
+                     locked: !camera.toolsUnlocked, action: pro("Bracketing and focus stacking") {
                 UserDefaults.standard.set(true, forKey: "bracket.focus")
                 toolsOpen = false
                 afterSheet { toggle(.bracket) }
@@ -1555,7 +1556,9 @@ private struct MoreSheet: View {
                 }
                 Button { Task { await camera.restartLiveView() } } label: { row("Restart live view") }
                 toggle("Scene suggestions", isOn: Binding(get: { camera.sceneAssistantOn }, set: { camera.sceneAssistantOn = $0 }))
-                toggle("Save new photos to Photos", isOn: Binding(get: { camera.autoSaveNewPhotos }, set: { camera.autoSaveNewPhotos = $0 }))
+                if !camera.isDemo {
+                    toggle("Save new photos to Photos", isOn: Binding(get: { camera.autoSaveNewPhotos }, set: { camera.autoSaveNewPhotos = $0 }))
+                }
                 ColorLookRow()
                 #if !targetEnvironment(macCatalyst)
                 toggle("Volume buttons take a picture", isOn: $volumeShutter)
@@ -1575,7 +1578,7 @@ private struct MoreSheet: View {
                 if camera.capabilities.highResShot {
                     Button(action: openHighRes) { row("High Res Shot helper", chevron: true) }
                 }
-                if FireShutterTip.isAvailable {
+                if FireShutterTip.isAvailable && !camera.isDemo {
                     Button(action: fireShutter) { row(UIDevice.current.userInterfaceIdiom == .pad ? "Shoot from Control Center" : "Shoot from the Lock Screen", chevron: true) }
                 }
                 if camera.capabilities.clockSync {
@@ -1587,7 +1590,7 @@ private struct MoreSheet: View {
                 Button(action: log) { row("Request log", chevron: true) }
                 Button(action: report) { row("Report a problem", chevron: true) }
                 Spacer().frame(height: 14)
-                Button(action: disconnect) { row("Disconnect") }
+                Button(action: disconnect) { row(camera.isDemo ? "Leave the demo" : "Disconnect") }
                 if camera.capabilities.powerOff {
                     Button(action: powerOff) { row("Turn camera off", color: Theme.red) }
                 }

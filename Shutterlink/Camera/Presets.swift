@@ -240,7 +240,8 @@ extension CameraModel {
     func isPresetOn(_ id: String) -> Bool { presetUndo?.id == id }
 
     /// A setup that's on is kept per camera, so after a restart it still shows and can be turned off.
-    private var presetUndoKey: String? { savedCameras.first.map { "presetOn.\($0.id)" } }
+    /// Not for the demo camera, which mustn't touch what is kept for a real one.
+    private var presetUndoKey: String? { isDemo ? nil : savedCameras.first.map { "presetOn.\($0.id)" } }
 
     func savePresetUndo() {
         guard let key = presetUndoKey else { return }

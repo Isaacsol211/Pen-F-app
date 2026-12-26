@@ -476,6 +476,16 @@ Style, AF mode, colour temperature…) are read from the camera's own menu and s
   message showed instead).
 - Not ported yet: geotagging, the "Connect to Camera" shortcut, a Wear OS remote, and a tablet layout like the iPad one.
 
+## Demo camera
+
+"Try without a camera" on the connect screen opens a demo camera built into the app (Release builds too): `DemoDriver` with the
+PEN-F's settings and rules (`DemoSettings`) and a live view the app draws itself (`DemoScene`: a pinwheel in front of a harbour town).
+Aperture, shutter, ISO, EV, white balance, picture mode and the focus point all change the picture, and each shot lands on the
+demo's card. It uses no network, isn't saved as a camera, and neither needs nor starts the 30-day trial; every tool is open in it.
+
+`scripts/test-demo.sh [folder]` tests the settings and the picture (and writes sample pictures to `folder`). In a Debug build,
+`-selfTest demo 127.0.0.1` runs the demo through the whole app, and `-mockConnect demo 127.0.0.1` opens it.
+
 ## Test without the camera (mock cameras)
 
 `mock-camera/` has a fake camera for every brand, live view included. They need only Python 3 and Swift,

@@ -86,6 +86,10 @@ final class CameraModel {
     // MARK: Connection
 
     var phase: ConnectionPhase = .disconnected
+    /// The built-in demo camera (DemoDriver.swift) is connected, not a real one.
+    private(set) var isDemo = false
+    /// The brand to go back to when the demo ends; the demo camera behaves like an Olympus.
+    @ObservationIgnored private var brandBeforeDemo: CameraBrand?
     /// Whether the connected camera can still be reached (LinkMonitor.swift); `.up` while disconnected.
     var link: LinkState = .up
     @ObservationIgnored var linkMonitor: LinkMonitor?
@@ -438,6 +442,31 @@ final class CameraModel {
         return false
     }
 
+    /// The tools that need Shutterlink unlocked: they all work in the demo, which has nothing to do with
+    /// the free trial.
+    var toolsUnlocked: Bool { isDemo || AppUnlock.shared.isUnlocked }
+
+    /// Opens the demo camera. It uses no network, doesn't start or need the free trial, and isn't
+    /// remembered as one of your cameras.
+    func connectDemo() async {
+        guard phase == .disconnected else { return }
+        debugLog("connect: demo camera")
+        lastError = nil
+        do { try startReceiver(format: .pushed) } catch { return report(error) }
+        isDemo = true
+        lastShot = nil
+        brandBeforeDemo = brand
+        brand = .olympus
+        cameraName = DemoDriver.name
+        let driver = DemoDriver(camera: self)
+        self.driver = driver
+        capabilities = driver.capabilities
+        await driver.connect()
+        phase = .connected
+        KeepAwake.set(true)
+        await enterRecMode()
+    }
+
     private func connectOnce() async {
         guard phase == .disconnected else { return }
         host = host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -574,6 +603,13 @@ final class CameraModel {
         images = []
         thumbnailCache = [:]
         fps = 0
+        if isDemo {
+            isDemo = false
+            cameraName = nil
+            lastShot = nil
+            if let brandBeforeDemo { brand = brandBeforeDemo }
+            brandBeforeDemo = nil
+        }
         capabilities = brand.defaultCapabilities
         updateLocationLogging()
     }

@@ -52,6 +52,7 @@ extension CameraModel {
     /// From the "Connect to Camera" shortcut: connect, giving iOS up to 30 s to join the camera's
     /// Wi-Fi (it rejoins a network it knows by itself once the camera's Wi-Fi is on).
     func connectFromShortcut() {
+        if isDemo { teardown() }
         switch phase {
         case .connected:
             showToast("Connected to \(cameraName ?? "the camera")")

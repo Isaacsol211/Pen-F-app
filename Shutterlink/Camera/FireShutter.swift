@@ -42,6 +42,8 @@ extension CameraModel {
         await AppUnlock.shared.ready()
         guard AppUnlock.shared.isUnlocked else { return .failed("Unlock Shutterlink in the app") }
 
+        // The control is for the real camera.
+        if isDemo { teardown() }
         if phase == .connected, let result = await stopWhatRuns() { return result }
         if phase == .connected {
             // The app may have been suspended since the camera last answered.
